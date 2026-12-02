@@ -18,6 +18,14 @@ const productSchema = new mongoose.Schema({
     type: Number,
     required: true,
   },
+  availableQuantity: {
+    type: Number,
+    default: null, // null = legacy listing without tracked stock; number >= 0 = tracked stock
+  },
+  initialQuantity: {
+    type: Number,
+    default: null,
+  },
   unit: {
     type: String,
     required: [true, 'Unit is required'],
@@ -42,6 +50,14 @@ const productSchema = new mongoose.Schema({
   extraDetails: {
     type: String,
     default: "",
+  },
+  averageRating: {
+    type: Number,
+    default: 0,
+  },
+  numReviews: {
+    type: Number,
+    default: 0,
   },
   createdAt: {
     type: Date,

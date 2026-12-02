@@ -310,9 +310,142 @@ async function getApmcByDistrictOrId({ district, marketId, userLat, userLng }) {
   };
 }
 
+// Synonym groups so searches like "magfali", "kapas", "jeeru", "ghau" also match English names
+const CROP_SYNONYMS = [
+  ['groundnut', 'peanut', 'magfali', 'mungfali'],
+  ['cotton', 'kapas', 'rui'],
+  ['cumin', 'cummin', 'jeera', 'jeeru'],
+  ['wheat', 'ghau', 'gehu', 'lokwan'],
+  ['onion', 'kanda', 'dungri', 'pyaz'],
+  ['garlic', 'lasan', 'lahsun'],
+  ['coriander', 'dhaniya', 'dhanya', 'kothmir'],
+  ['chilli', 'mirch', 'marcha'],
+  ['sesamum', 'sesame', 'til', 'tal'],
+  ['castor', 'divela', 'arandi'],
+  ['soybean', 'soya'],
+  ['mustard', 'rai', 'sarson'],
+  ['chickpea', 'chana', 'gram'],
+  ['moong', 'mung'],
+  ['urad', 'adid', 'black gram'],
+  ['turmeric', 'haldi', 'hardar'],
+  ['fennel', 'saunf', 'variyali'],
+];
+
+function expandSearchTerms(rawQuery) {
+  const q = rawQuery.trim().toLowerCase();
+  const terms = new Set([q]);
+  for (const group of CROP_SYNONYMS) {
+    if (group.some((w) => q.includes(w) || w.includes(q))) {
+      group.forEach((w) => terms.add(w));
+    }
+  }
+  return Array.from(terms);
+}
+
+function matchesCropTerms(item, terms) {
+  const hay = `${item.commodity || ''} ${item.rawCommodity || ''} ${item.variety || ''}`.toLowerCase();
+  return terms.some((t) => hay.includes(t));
+}
+
+/**
+ * Search a crop across:
+ * 1) Last available / benchmark rate in the currently selected APMC
+ * 2) Other nearest APMCs that have today's live listing for that crop
+ */
+async function searchCropAcrossMarkets({ query, selectedMarketId, lat, lng }) {
+  const cleanQuery = (query || '').trim();
+  if (!cleanQuery) {
+    return {
+      query: '',
+      selectedMarket: null,
+      lastKnownInSelected: null,
+      nearbyLiveMatches: [],
+    };
+  }
+
+  const terms = expandSearchTerms(cleanQuery);
+  const selectedMarket =
+    (selectedMarketId && APMC_MARKETS.find((m) => m.id === selectedMarketId)) ||
+    findNearestMarkets(parseFloat(lat) || 22.3039, parseFloat(lng) || 70.8022, 1)[0];
+
+  const refLat = parseFloat(lat) || selectedMarket.lat;
+  const refLng = parseFloat(lng) || selectedMarket.lng;
+
+  // 1) Check last available / benchmark price in the selected APMC
+  let lastKnownInSelected = null;
+  const selectedFallbackList = getCuratedApmcFallback(selectedMarket);
+  const fallbackMatch = selectedFallbackList.find((item) => matchesCropTerms(item, terms));
+
+  // Also check if live district cache has it or AGMARKNET has a prior date
+  const selectedLiveList = await getPricesForMarket(selectedMarket);
+  const liveSelectedMatch = selectedLiveList.find((item) => matchesCropTerms(item, terms));
+
+  const yesterday = new Date(Date.now() - 86400000).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+
+  if (liveSelectedMatch) {
+    lastKnownInSelected = {
+      ...liveSelectedMatch,
+      isLastRecorded: true,
+    };
+  } else if (fallbackMatch) {
+    lastKnownInSelected = {
+      ...fallbackMatch,
+      arrivalDate: yesterday,
+      source: 'Last Recorded Market Rate',
+      isLastRecorded: true,
+    };
+  }
+
+  // 2) Search nearest other APMCs (sorted by distance) that have today's rate for this crop
+  const nearestCandidates = findNearestMarkets(refLat, refLng, 10).filter(
+    (m) => m.id !== selectedMarket.id
+  );
+
+  const nearbyResults = await Promise.all(
+    nearestCandidates.slice(0, 8).map(async (mkt) => {
+      try {
+        const prices = await getPricesForMarket(mkt);
+        const matches = prices.filter((item) => matchesCropTerms(item, terms));
+        if (matches.length === 0) return [];
+        const dist = calculateDistanceKm(refLat, refLng, mkt.lat, mkt.lng);
+        return matches.map((m) => ({
+          ...m,
+          marketId: mkt.id,
+          marketName: mkt.name,
+          district: mkt.district,
+          state: mkt.state,
+          distanceKm: dist,
+        }));
+      } catch {
+        return [];
+      }
+    })
+  );
+
+  const nearbyLiveMatches = nearbyResults
+    .flat()
+    .sort((a, b) => (a.distanceKm ?? 9999) - (b.distanceKm ?? 9999));
+
+  return {
+    query: cleanQuery,
+    selectedMarket: {
+      id: selectedMarket.id,
+      name: selectedMarket.name,
+      district: selectedMarket.district,
+    },
+    lastKnownInSelected,
+    nearbyLiveMatches,
+  };
+}
+
 module.exports = {
   fetchFromDataGov,
   getNearestApmcWithPrices,
   getApmcByDistrictOrId,
-  getPricesForMarket
+  getPricesForMarket,
+  searchCropAcrossMarkets
 };

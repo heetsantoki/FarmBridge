@@ -9,6 +9,8 @@ import {
   X,
   Sparkles,
   Eye,
+  Star,
+  Handshake,
 } from "lucide-react";
 import Slider from "react-slick";
 import "slick-carousel/slick/slick.css";
@@ -18,6 +20,8 @@ import tokenAtom from "../../hooks/tokenAtom";
 import { toast } from "react-toastify";
 import MandiTicker from "../../components/MandiTicker";
 import { useTranslation } from "../../hooks/useTranslation";
+import { useUserProfilePrefill } from "../../hooks/useUserProfilePrefill";
+import { useLocationContext } from "../../contexts/LocationContext";
 
 // Custom styles for slick slider
 const sliderStyles = `
@@ -74,53 +78,79 @@ interface Product {
   extraDetails: string;
   images: string[];
   minQuantity: number;
+  availableQuantity?: number | null;
+  initialQuantity?: number | null;
   qualityCertificateNo?: string;
   farmerId: FarmerId;
   farmerName?: string;
   contact?: string;
   location?: string;
+  averageRating?: number;
+  numReviews?: number;
 }
+
+const getStockStatus = (product: Product) => {
+  const qty = product.availableQuantity;
+  if (qty === null || qty === undefined) {
+    return { isOutOfStock: false, isLimited: false, remaining: null };
+  }
+  if (qty <= 0) {
+    return { isOutOfStock: true, isLimited: false, remaining: 0 };
+  }
+  const unit = (product.unit || "kg").toLowerCase();
+  const baseByUnit = unit === "kg" ? 500 : unit === "quintal" ? 5 : unit === "ton" ? 1 : 10;
+  const threshold =
+    product.initialQuantity && product.initialQuantity > 0
+      ? Math.min(baseByUnit, Math.max(product.minQuantity || 1, Math.round(product.initialQuantity * 0.15)))
+      : baseByUnit;
+
+  return {
+    isOutOfStock: false,
+    isLimited: qty <= threshold,
+    remaining: qty,
+  };
+};
 
 const getCategoryChips = (lang: string) => {
   const l = lang === "gu" || lang === "hi" ? lang : "en";
   const labels: Record<string, Record<string, string>> = {
     en: {
       all: "All Harvests",
-      Grains: "Grains & Cereals",
-      Vegetables: "Fresh Vegetables",
-      Fruits: "Fruits",
-      Pulses: "Pulses & Lentils",
-      Spices: "Spices & Herbs",
+      "Cash Crops": "Cash Crops",
       Oilseeds: "Oilseeds",
+      Spices: "Spices",
+      "Grains & Pulses": "Grains & Pulses",
+      Vegetables: "Vegetables",
+      Fruits: "Fruits",
     },
     gu: {
       all: "બધો પાક",
-      Grains: "અનાજ અને ધાન્ય",
-      Vegetables: "તાજા શાકભાજી",
-      Fruits: "ફળો",
-      Pulses: "કઠોળ અને દાળ",
-      Spices: "મસાલા અને ઔષધિ",
+      "Cash Crops": "રોકડિયા પાક",
       Oilseeds: "તેલીબિયાં",
+      Spices: "મસાલા",
+      "Grains & Pulses": "અનાજ અને કઠોળ",
+      Vegetables: "શાકભાજી",
+      Fruits: "ફળો",
     },
     hi: {
       all: "सभी फसलें",
-      Grains: "अनाज और धान्य",
-      Vegetables: "ताज़ी सब्जियां",
-      Fruits: "फल",
-      Pulses: "दालें और दलहन",
-      Spices: "मसाले और जड़ी-बूटियाँ",
+      "Cash Crops": "नकदी फसलें",
       Oilseeds: "तिलहन",
+      Spices: "मसाले",
+      "Grains & Pulses": "अनाज और दलहन",
+      Vegetables: "सब्जियां",
+      Fruits: "फल",
     },
   };
 
   return [
     { id: "all", label: labels[l].all, icon: "🌱" },
-    { id: "Grains", label: labels[l].Grains, icon: "🌾" },
+    { id: "Cash Crops", label: labels[l]["Cash Crops"], icon: "🌿" },
+    { id: "Oilseeds", label: labels[l].Oilseeds, icon: "🌻" },
+    { id: "Spices", label: labels[l].Spices, icon: "🌶️" },
+    { id: "Grains & Pulses", label: labels[l]["Grains & Pulses"], icon: "🌾" },
     { id: "Vegetables", label: labels[l].Vegetables, icon: "🥬" },
     { id: "Fruits", label: labels[l].Fruits, icon: "🍎" },
-    { id: "Pulses", label: labels[l].Pulses, icon: "🫘" },
-    { id: "Spices", label: labels[l].Spices, icon: "🌶️" },
-    { id: "Oilseeds", label: labels[l].Oilseeds, icon: "🌻" },
   ];
 };
 
@@ -129,7 +159,7 @@ const pageDict = {
     heroBadge: "Direct Producer-To-Buyer Agri Marketplace",
     heroTitle: "Fresh Farm Harvest, Direct from Verified Producers",
     heroDesc: "Source high-grade grains, fresh vegetables, fruits, and oilseeds directly from village farms at wholesale rates with zero middleman commissions.",
-    searchPlaceholder: "Search by crop, variety, or location...",
+    searchPlaceholder: "Search by Crops...",
     clear: "Clear",
     showing: "Showing",
     availableLots: "available lots",
@@ -277,8 +307,30 @@ const BuyerProducts: React.FC = () => {
     pincode: "",
     phone: "",
   });
+
+  const userProfile = useUserProfilePrefill();
+  const { locationConfig } = useLocationContext();
+
+  useEffect(() => {
+    if (!userProfile.loaded) return;
+    setDeliveryAddress((prev) => ({
+      ...prev,
+      city: prev.city || locationConfig.district || "",
+      state: prev.state || userProfile.state || locationConfig.state || "",
+      phone: prev.phone || userProfile.phone || "",
+    }));
+  }, [userProfile.loaded, userProfile.state, userProfile.phone, locationConfig.district, locationConfig.state]);
   const [paymentMethod, setPaymentMethod] = useState("Cash on Delivery");
   const [isOrdering, setIsOrdering] = useState(false);
+
+  // Price Negotiation modal & Reviews state
+  const [showNegotiateModal, setShowNegotiateModal] = useState(false);
+  const [negQuantity, setNegQuantity] = useState<number>(10);
+  const [negPrice, setNegPrice] = useState<number>(0);
+  const [negMessage, setNegMessage] = useState("");
+  const [isNegotiating, setIsNegotiating] = useState(false);
+  const [productReviews, setProductReviews] = useState<any[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState(false);
 
   const token = useRecoilValue(tokenAtom) || localStorage.getItem("token") || localStorage.getItem("authToken");
 
@@ -287,12 +339,69 @@ const BuyerProducts: React.FC = () => {
     setSelectedProduct(prod);
     setOrderQuantity(prod.minQuantity || 10);
     setShowModal(false);
+    setShowNegotiateModal(false);
     setShowOrderModal(true);
   };
 
-  const handleOpenDetailModal = (prod: Product) => {
+  const handleOpenNegotiateModal = (prod: Product, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setSelectedProduct(prod);
+    setNegQuantity(prod.minQuantity || 10);
+    setNegPrice(Math.max(1, Math.round((prod.priceRange?.min || 10) * 0.9)));
+    setNegMessage("");
+    setShowModal(false);
+    setShowOrderModal(false);
+    setShowNegotiateModal(true);
+  };
+
+  const handleOpenDetailModal = async (prod: Product) => {
     setSelectedProduct(prod);
     setShowModal(true);
+    setLoadingReviews(true);
+    try {
+      const res = await axios.get(`http://localhost:5000/api/reviews/product/${prod._id}`);
+      setProductReviews(res.data?.reviews || []);
+    } catch (e) {
+      setProductReviews([]);
+    } finally {
+      setLoadingReviews(false);
+    }
+  };
+
+  const handleSubmitNegotiation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProduct || !token) {
+      toast.error("Please log in to negotiate prices");
+      return;
+    }
+    if (negQuantity < (selectedProduct.minQuantity || 1)) {
+      toast.error(`Minimum order quantity is ${selectedProduct.minQuantity} ${selectedProduct.unit}`);
+      return;
+    }
+    if (negPrice <= 0) {
+      toast.error("Enter a valid offer price");
+      return;
+    }
+
+    setIsNegotiating(true);
+    try {
+      await axios.post(
+        "http://localhost:5000/api/negotiations",
+        {
+          productId: selectedProduct._id,
+          quantity: Number(negQuantity),
+          proposedPrice: Number(negPrice),
+          message: negMessage,
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success("Price offer sent to farmer! Track status in Price Negotiations.");
+      setShowNegotiateModal(false);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Failed to send price offer");
+    } finally {
+      setIsNegotiating(false);
+    }
   };
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
@@ -306,6 +415,15 @@ const BuyerProducts: React.FC = () => {
 
     if (orderQuantity < (selectedProduct.minQuantity || 1)) {
       toast.error(`Minimum order quantity is ${selectedProduct.minQuantity} ${selectedProduct.unit}`);
+      return;
+    }
+
+    if (
+      selectedProduct.availableQuantity !== null &&
+      selectedProduct.availableQuantity !== undefined &&
+      orderQuantity > selectedProduct.availableQuantity
+    ) {
+      toast.error(`Only ${selectedProduct.availableQuantity} ${selectedProduct.unit} available in stock`);
       return;
     }
 
@@ -338,8 +456,15 @@ const BuyerProducts: React.FC = () => {
         { autoClose: 4000 }
       );
       setShowOrderModal(false);
-      // Reset form
-      setDeliveryAddress({ street: "", city: "", state: "", pincode: "", phone: "" });
+      // Reset street/pincode while keeping profile city, state & phone prefilled
+      setDeliveryAddress({
+        street: "",
+        city: locationConfig.district || "",
+        state: userProfile.state || locationConfig.state || "",
+        pincode: "",
+        phone: userProfile.phone || "",
+      });
+      fetchProducts();
     } catch (err: any) {
       console.error("Order error:", err);
       toast.error(err.response?.data?.message || err.message || "Failed to place order");
@@ -380,7 +505,11 @@ const BuyerProducts: React.FC = () => {
       product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       product.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (product.location && product.location.toLowerCase().includes(searchTerm.toLowerCase()));
-    const matchesCategory = selectedCategory === "all" || product.category === selectedCategory;
+    const matchesCategory =
+      selectedCategory === "all" ||
+      product.category === selectedCategory ||
+      (selectedCategory === "Grains & Pulses" &&
+        (product.category === "Grains" || product.category === "Pulses"));
     return matchesSearch && matchesCategory;
   });
 
@@ -504,13 +633,17 @@ const BuyerProducts: React.FC = () => {
                 ? `http://localhost:5000${product.images[0]}`
                 : "https://images.unsplash.com/photo-1574943320219-553eb213f72d?auto=format&fit=crop&w=600&q=80";
 
+            const stock = getStockStatus(product);
+
             return (
               <motion.div
                 key={product._id}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2 }}
-                className="group bg-[#FFFFFF] rounded-2xl border border-[#E8E4DA] shadow-soft-sm hover:shadow-soft transition-all duration-300 flex flex-col overflow-hidden hover:-translate-y-0.5"
+                className={`group bg-[#FFFFFF] rounded-2xl border shadow-soft-sm hover:shadow-soft transition-all duration-300 flex flex-col overflow-hidden hover:-translate-y-0.5 ${
+                  stock.isOutOfStock ? "border-rose-200/80 opacity-90" : "border-[#E8E4DA]"
+                }`}
               >
                 {/* Image Frame */}
                 <div
@@ -520,13 +653,31 @@ const BuyerProducts: React.FC = () => {
                   <img
                     src={imgUrl}
                     alt={product.name}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ${
+                      stock.isOutOfStock ? "grayscale-[55%] opacity-75" : ""
+                    }`}
                     onError={(e) => {
                       (e.target as HTMLImageElement).src =
                         "https://images.unsplash.com/photo-1574943320219-553eb213f72d?auto=format&fit=crop&w=600&q=80";
                     }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#142C1F]/60 via-transparent to-transparent opacity-60" />
+
+                  {stock.isOutOfStock && (
+                    <div className="absolute inset-0 bg-black/45 flex items-center justify-center">
+                      <span className="px-5 py-2 rounded-full bg-rose-600 text-white text-sm font-extrabold uppercase tracking-wider shadow-xl border-2 border-white/60">
+                        Out of Stock
+                      </span>
+                    </div>
+                  )}
+
+                  {stock.isLimited && (
+                    <div className="absolute bottom-2.5 right-3">
+                      <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-500 text-white text-[11px] font-extrabold shadow-lg border border-amber-300">
+                        Only {stock.remaining} {product.unit} left!
+                      </span>
+                    </div>
+                  )}
 
                   {/* Badges */}
                   <div className="absolute top-3 left-3 flex items-center gap-1.5">
@@ -557,13 +708,22 @@ const BuyerProducts: React.FC = () => {
                       {product.name}
                     </h3>
 
-                    <div className="flex items-center gap-2 mt-1.5 text-xs text-[#5C6B5F]">
-                      <div className="w-5 h-5 rounded-full bg-[#EEF4EF] text-[#1E3F2D] flex items-center justify-center font-bold text-[10px] border border-[#D5E4D8]">
-                        {product.farmerName?.charAt(0) || "F"}
+                    <div className="flex items-center justify-between gap-2 mt-1.5 text-xs text-[#5C6B5F]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-5 h-5 rounded-full bg-[#EEF4EF] text-[#1E3F2D] flex items-center justify-center font-bold text-[10px] border border-[#D5E4D8] flex-shrink-0">
+                          {product.farmerName?.charAt(0) || "F"}
+                        </div>
+                        <span className="font-medium text-[#1A261D] line-clamp-1">
+                          {tTxt.by} {product.farmerName}
+                        </span>
                       </div>
-                      <span className="font-medium text-[#1A261D] line-clamp-1">
-                        {tTxt.by} {product.farmerName}
-                      </span>
+
+                      {(product.numReviews || 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold flex-shrink-0">
+                          <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                          {product.averageRating} ({product.numReviews})
+                        </span>
+                      )}
                     </div>
 
                     {/* Price Block */}
@@ -578,9 +738,19 @@ const BuyerProducts: React.FC = () => {
                         </div>
                       </div>
 
-                      <span className="text-[11px] px-2 py-0.5 bg-[#EEF4EF] text-[#1E3F2D] border border-[#D5E4D8] rounded-md font-semibold">
-                        {tTxt.freshLot}
-                      </span>
+                      {stock.isOutOfStock ? (
+                        <span className="text-xs px-2.5 py-1 bg-rose-100 text-rose-800 border border-rose-300 rounded-lg font-extrabold">
+                          Out of Stock
+                        </span>
+                      ) : stock.isLimited ? (
+                        <span className="text-xs px-2.5 py-1 bg-amber-100 text-amber-900 border border-amber-300 rounded-lg font-extrabold">
+                          Limited Stock
+                        </span>
+                      ) : (
+                        <span className="text-[11px] px-2 py-0.5 bg-[#EEF4EF] text-[#1E3F2D] border border-[#D5E4D8] rounded-md font-semibold">
+                          {tTxt.freshLot}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -595,11 +765,26 @@ const BuyerProducts: React.FC = () => {
                     </button>
 
                     <button
+                      disabled={stock.isOutOfStock}
+                      onClick={(e) => handleOpenNegotiateModal(product, e)}
+                      title={stock.isOutOfStock ? "Out of Stock" : "Negotiate Bulk Price"}
+                      className="px-3 py-2.5 bg-amber-50 hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed text-amber-900 border border-amber-200 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1"
+                    >
+                      <Handshake className="w-3.5 h-3.5 text-amber-700" />
+                      Bid
+                    </button>
+
+                    <button
+                      disabled={stock.isOutOfStock}
                       onClick={(e) => handleOpenBuyModal(product, e)}
-                      className="flex-1 py-2.5 px-4 bg-[#1E3F2D] hover:bg-[#152F21] text-[#FAF8F3] font-semibold text-xs rounded-xl shadow-soft-xs transition-all flex items-center justify-center gap-2"
+                      className={`flex-1 py-2.5 px-3 font-semibold text-xs rounded-xl shadow-soft-xs transition-all flex items-center justify-center gap-1.5 ${
+                        stock.isOutOfStock
+                          ? "bg-slate-200 text-slate-500 cursor-not-allowed"
+                          : "bg-[#1E3F2D] hover:bg-[#152F21] text-[#FAF8F3]"
+                      }`}
                     >
                       <ShoppingCart className="w-3.5 h-3.5" />
-                      {tTxt.buyNow}
+                      {stock.isOutOfStock ? "Out of Stock" : tTxt.buyNow}
                     </button>
                   </div>
                 </div>
@@ -627,17 +812,17 @@ const BuyerProducts: React.FC = () => {
               </button>
 
               {/* Slider Left */}
-              <div className="overflow-hidden rounded-xl border border-[#E8E4DA] bg-[#FFFFFF]">
+              <div className="overflow-hidden rounded-xl border border-[#E8E4DA] bg-[#F5F1E8] h-80 md:h-full md:min-h-[420px] [&_.slick-slider]:h-full [&_.slick-list]:h-full [&_.slick-track]:h-full [&_.slick-slide>div]:h-full">
                 <Slider {...sliderSettings}>
                   {(selectedProduct.images && selectedProduct.images.length > 0
                     ? selectedProduct.images
                     : ["/default-crop.jpg"]
                   ).map((img, index) => (
-                    <div key={index} className="outline-none h-80">
+                    <div key={index} className="outline-none h-80 md:h-full">
                       <img
                         src={`http://localhost:5000${img}`}
                         alt={`${selectedProduct.name} - ${index + 1}`}
-                        className="w-full h-80 object-cover"
+                        className="w-full h-80 md:h-full object-cover"
                         onError={(e) => {
                           (e.target as HTMLImageElement).src =
                             "https://images.unsplash.com/photo-1574943320219-553eb213f72d?auto=format&fit=crop&w=600&q=80";
@@ -708,18 +893,87 @@ const BuyerProducts: React.FC = () => {
                       {selectedProduct.extraDetails}
                     </div>
                   )}
+
+                  {/* Buyer Reviews Section */}
+                  <div className="mt-4 bg-[#FFFFFF] rounded-xl p-4 border border-[#E8E4DA] space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-[#7F8B82]">
+                        Verified Buyer Reviews ({productReviews.length})
+                      </h4>
+                      {(selectedProduct.numReviews || 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700">
+                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                          {selectedProduct.averageRating} / 5
+                        </span>
+                      )}
+                    </div>
+                    {loadingReviews ? (
+                      <div className="text-xs text-[#7F8B82]">Loading reviews...</div>
+                    ) : productReviews.length === 0 ? (
+                      <div className="text-xs text-[#7F8B82] italic">
+                        No reviews yet for this harvest lot.
+                      </div>
+                    ) : (
+                      <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                        {productReviews.map((rev) => (
+                          <div key={rev._id} className="p-2.5 rounded-lg bg-[#FAF8F3] border border-[#EFECE3]">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-bold text-[#1A261D]">{rev.buyerName}</span>
+                              <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold">
+                                <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                                {rev.rating}
+                              </span>
+                            </div>
+                            {rev.comment && (
+                              <p className="text-[11px] text-[#5C6B5F] mt-1">{rev.comment}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Bottom CTA */}
-                <div className="pt-2 flex flex-col gap-2">
-                  <button
-                    onClick={() => handleOpenBuyModal(selectedProduct)}
-                    className="w-full py-3.5 bg-[#1E3F2D] hover:bg-[#152F21] text-[#FAF8F3] rounded-xl font-semibold text-xs shadow-soft-xs transition-all flex items-center justify-center gap-2"
-                  >
-                    <ShoppingCart className="w-4 h-4" />
-                    {tTxt.proceedCheckout}
-                  </button>
-                </div>
+                {(() => {
+                  const detailStock = getStockStatus(selectedProduct);
+                  return (
+                    <div className="pt-2 space-y-2">
+                      {detailStock.isLimited && (
+                        <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl text-center">
+                          Hurry! Limited Stock — Only {detailStock.remaining} {selectedProduct.unit} remaining
+                        </div>
+                      )}
+                      {detailStock.isOutOfStock && (
+                        <div className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl text-center">
+                          Currently Out of Stock
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          disabled={detailStock.isOutOfStock}
+                          onClick={() => handleOpenNegotiateModal(selectedProduct)}
+                          className="px-4 py-3.5 bg-amber-50 hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed text-amber-900 border border-amber-300 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5"
+                        >
+                          <Handshake className="w-4 h-4 text-amber-700" />
+                          Negotiate Price
+                        </button>
+                        <button
+                          disabled={detailStock.isOutOfStock}
+                          onClick={() => handleOpenBuyModal(selectedProduct)}
+                          className={`flex-1 py-3.5 rounded-xl font-semibold text-xs shadow-soft-xs transition-all flex items-center justify-center gap-2 ${
+                            detailStock.isOutOfStock
+                              ? "bg-slate-200 text-slate-500 cursor-not-allowed"
+                              : "bg-[#1E3F2D] hover:bg-[#152F21] text-[#FAF8F3]"
+                          }`}
+                        >
+                          <ShoppingCart className="w-4 h-4" />
+                          {detailStock.isOutOfStock ? "Out of Stock" : tTxt.proceedCheckout}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </motion.div>
           </div>
@@ -778,12 +1032,16 @@ const BuyerProducts: React.FC = () => {
                     </label>
                     <span className="text-xs text-[#7F8B82] font-normal">
                       Min: {selectedProduct.minQuantity} {selectedProduct.unit}
+                      {selectedProduct.availableQuantity !== null && selectedProduct.availableQuantity !== undefined
+                        ? ` • Available: ${selectedProduct.availableQuantity} ${selectedProduct.unit}`
+                        : ""}
                     </span>
                   </div>
                   <input
                     type="number"
                     required
                     min={selectedProduct.minQuantity || 1}
+                    max={selectedProduct.availableQuantity ?? undefined}
                     value={orderQuantity}
                     onChange={(e) => setOrderQuantity(Number(e.target.value))}
                     className="w-full px-4 py-2.5 bg-[#FFFFFF] border border-[#E8E4DA] rounded-xl focus:border-[#1E3F2D] outline-none text-base font-bold text-[#1A261D]"
@@ -899,6 +1157,111 @@ const BuyerProducts: React.FC = () => {
                     className="px-5 py-3.5 bg-[#FFFFFF] hover:bg-[#F2EDE2] border border-[#E8E4DA] text-[#5C6B5F] hover:text-[#1A261D] rounded-xl text-xs font-semibold transition-colors"
                   >
                     {tTxt.cancel}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+      {/* 6. PRICE NEGOTIATION BID MODAL */}
+      <AnimatePresence>
+        {showNegotiateModal && selectedProduct && (
+          <div className="fixed inset-0 bg-[#142C1F]/50 flex items-center justify-center p-4 z-50">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.98 }}
+              className="bg-[#FAF8F3] rounded-2xl max-w-md w-full p-6 shadow-soft-lg relative border border-[#E8E4DA] font-sans"
+            >
+              <button
+                onClick={() => setShowNegotiateModal(false)}
+                className="absolute top-4 right-4 text-[#7F8B82] hover:text-[#1A261D] p-1.5 rounded-full hover:bg-[#F2EDE2]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-100 text-amber-900 rounded-lg text-xs font-bold mb-2 border border-amber-200">
+                <Handshake className="w-3.5 h-3.5 text-amber-700" />
+                Propose Bulk Price Offer
+              </div>
+              <h2 className="text-xl font-bold text-[#1A261D]">{selectedProduct.name}</h2>
+              <p className="text-xs text-[#5C6B5F] mt-0.5 mb-4">
+                Farmer&apos;s Asking Price:{" "}
+                <strong className="text-[#18392B]">
+                  ₹{selectedProduct.priceRange?.min} – ₹{selectedProduct.priceRange?.max} / {selectedProduct.unit}
+                </strong>
+              </p>
+
+              <form onSubmit={handleSubmitNegotiation} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#1A261D] mb-1">
+                    Quantity ({selectedProduct.unit}) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={selectedProduct.minQuantity || 1}
+                    value={negQuantity}
+                    onChange={(e) => setNegQuantity(Number(e.target.value))}
+                    className="w-full px-3.5 py-2.5 bg-white border border-[#E8E4DA] rounded-xl text-sm font-bold text-[#1A261D] focus:border-[#1E3F2D] outline-none"
+                  />
+                  <span className="text-[11px] text-[#7F8B82]">
+                    Minimum required: {selectedProduct.minQuantity} {selectedProduct.unit}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#1A261D] mb-1">
+                    Your Offered Price per {selectedProduct.unit} (₹) *
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-2.5 font-bold text-[#7F8B82]">₹</span>
+                    <input
+                      type="number"
+                      required
+                      min="1"
+                      value={negPrice}
+                      onChange={(e) => setNegPrice(Number(e.target.value))}
+                      className="w-full pl-8 pr-3.5 py-2.5 bg-white border border-[#E8E4DA] rounded-xl text-sm font-bold text-[#18392B] focus:border-[#1E3F2D] outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="bg-white p-3 rounded-xl border border-[#E8E4DA] flex justify-between items-center text-xs">
+                  <span className="text-[#5C6B5F] font-semibold">Proposed Total Order Value:</span>
+                  <span className="text-base font-extrabold text-[#18392B]">
+                    ₹{((negQuantity || 0) * (negPrice || 0)).toLocaleString("en-IN")}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#1A261D] mb-1">
+                    Message to Farmer (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="e.g. Ready for immediate pickup from Rajkot if agreed..."
+                    value={negMessage}
+                    onChange={(e) => setNegMessage(e.target.value)}
+                    className="w-full px-3.5 py-2 bg-white border border-[#E8E4DA] rounded-xl text-xs focus:border-[#1E3F2D] outline-none"
+                  />
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={isNegotiating}
+                    className="flex-1 py-3 bg-[#1E3F2D] hover:bg-[#152F21] text-white rounded-xl text-xs font-bold disabled:opacity-50"
+                  >
+                    {isNegotiating ? "Sending Offer..." : "Send Price Offer"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowNegotiateModal(false)}
+                    className="px-4 py-3 bg-white border border-[#E8E4DA] text-[#5C6B5F] rounded-xl text-xs font-semibold"
+                  >
+                    Cancel
                   </button>
                 </div>
               </form>

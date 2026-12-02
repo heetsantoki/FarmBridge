@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import {
   Package,
   ShoppingCart,
-  DollarSign,
+  IndianRupee,
   Clock,
   PlusCircle,
   Trash2,
@@ -20,15 +20,21 @@ import {
   UploadCloud,
   CheckCircle2,
   XCircle,
+  Star,
 } from "lucide-react";
 import { toast } from "react-toastify";
+import { FarmSelect, APMC_CATEGORY_OPTIONS, UNIT_OPTIONS } from "../components/ui/FarmSelect";
 import MandiTicker from "../components/MandiTicker";
+import { ApmcPriceSuggestionBox } from "../components/ApmcPriceSuggestionBox";
+import { WeatherAdvisoryCard } from "../components/WeatherAdvisoryCard";
 
 interface Product {
   _id: string;
   name: string;
   category: string;
   minQuantity: number;
+  availableQuantity?: number | null;
+  initialQuantity?: number | null;
   unit: string;
   priceRange: {
     min: number;
@@ -38,6 +44,8 @@ interface Product {
   qualityCertificateNo?: string;
   qualityParameters?: string;
   extraDetails?: string;
+  averageRating?: number;
+  numReviews?: number;
   createdAt?: string;
 }
 
@@ -72,6 +80,14 @@ interface Order {
 
 const Home: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"products" | "orders" | "add">("products");
+  const uploadFormRef = useRef<HTMLDivElement>(null);
+
+  const openUploadForm = () => {
+    setActiveTab("add");
+    setTimeout(() => {
+      uploadFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  };
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -80,8 +96,9 @@ const Home: React.FC = () => {
   // Quick Add Product Form State
   const [newProduct, setNewProduct] = useState({
     name: "",
-    category: "Grains",
+    category: "Grains & Pulses",
     minQuantity: "",
+    availableQuantity: "",
     unit: "kg",
     priceMin: "",
     priceMax: "",
@@ -233,6 +250,9 @@ const Home: React.FC = () => {
     formData.append("name", newProduct.name);
     formData.append("category", newProduct.category);
     formData.append("minQuantity", newProduct.minQuantity);
+    if (newProduct.availableQuantity) {
+      formData.append("availableQuantity", newProduct.availableQuantity);
+    }
     formData.append("unit", newProduct.unit);
     formData.append("priceMin", newProduct.priceMin);
     formData.append("priceMax", newProduct.priceMax || newProduct.priceMin);
@@ -255,8 +275,9 @@ const Home: React.FC = () => {
       toast.success("Crop listed successfully!");
       setNewProduct({
         name: "",
-        category: "Grains",
+        category: "Grains & Pulses",
         minQuantity: "",
+        availableQuantity: "",
         unit: "kg",
         priceMin: "",
         priceMax: "",
@@ -304,7 +325,7 @@ const Home: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-3 flex-shrink-0">
             <button
-              onClick={() => setActiveTab("add")}
+              onClick={openUploadForm}
               className="flex items-center gap-2 px-5 py-3 bg-[#FAF8F3] hover:bg-[#F0EAE0] text-[#18392B] font-bold rounded-2xl shadow-soft-sm transition-colors text-sm whitespace-nowrap"
             >
               <PlusCircle className="w-4 h-4 text-[#18392B] stroke-[2.5]" />
@@ -366,7 +387,7 @@ const Home: React.FC = () => {
           <div className="flex justify-between items-center">
             <span className="text-xs font-bold uppercase tracking-wider text-[#6F7A71]">Sales Realized</span>
             <div className="w-10 h-10 rounded-2xl bg-[#F7F2E9] text-[#7E5724] flex items-center justify-center border border-[#ECE0CE] flex-shrink-0">
-              <DollarSign className="w-5 h-5" />
+              <IndianRupee className="w-5 h-5" />
             </div>
           </div>
           <div className="mt-4 flex items-baseline gap-2">
@@ -395,16 +416,18 @@ const Home: React.FC = () => {
         </div>
       </div>
 
+      {/* 3.5 LIVE WEATHER & CROP ADVISORY */}
+      <WeatherAdvisoryCard />
+
       {/* 4. REFINED SEGMENTED PILL TAB SWITCHER */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E8E4DA] pb-3">
         <div className="inline-flex p-1.5 bg-[#EFECE3] border border-[#E0DBCF] rounded-2xl gap-1.5 shadow-soft-xs">
           <button
             onClick={() => setActiveTab("products")}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors ${
-              activeTab === "products"
-                ? "bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-xs"
-                : "text-[#556358] hover:text-[#18392B] hover:bg-[#FAF8F3]/60"
-            }`}
+            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors ${activeTab === "products"
+              ? "bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-xs"
+              : "text-[#556358] hover:text-[#18392B] hover:bg-[#FAF8F3]/60"
+              }`}
           >
             <Layers className="w-4 h-4" />
             My Listed Crops ({products.length})
@@ -412,11 +435,10 @@ const Home: React.FC = () => {
 
           <button
             onClick={() => setActiveTab("orders")}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors ${
-              activeTab === "orders"
-                ? "bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-xs"
-                : "text-[#556358] hover:text-[#18392B] hover:bg-[#FAF8F3]/60"
-            }`}
+            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors ${activeTab === "orders"
+              ? "bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-xs"
+              : "text-[#556358] hover:text-[#18392B] hover:bg-[#FAF8F3]/60"
+              }`}
           >
             <ShoppingCart className="w-4 h-4" />
             Buyer Orders & Sales ({orders.length})
@@ -429,11 +451,10 @@ const Home: React.FC = () => {
 
           <button
             onClick={() => setActiveTab("add")}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors ${
-              activeTab === "add"
-                ? "bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-xs"
-                : "text-[#556358] hover:text-[#18392B] hover:bg-[#FAF8F3]/60"
-            }`}
+            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition-colors ${activeTab === "add"
+              ? "bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-xs"
+              : "text-[#556358] hover:text-[#18392B] hover:bg-[#FAF8F3]/60"
+              }`}
           >
             <PlusCircle className="w-4 h-4" />
             + Upload New Crop
@@ -511,15 +532,38 @@ const Home: React.FC = () => {
                         <span className="text-xs font-medium text-white bg-[#1A261D]/80 backdrop-blur-none px-2.5 py-1 rounded-lg">
                           Min. Order: <strong className="text-white">{prod.minQuantity} {prod.unit}</strong>
                         </span>
+                        {(prod.numReviews || 0) > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-400 text-[#1A261D] shadow-sm">
+                            <Star className="w-3 h-3 fill-[#1A261D]" />
+                            {prod.averageRating} ({prod.numReviews})
+                          </span>
+                        )}
                       </div>
                     </div>
 
                     {/* Card Content */}
                     <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
                       <div>
-                        <h3 className="text-xl font-bold text-[#1A261D] group-hover:text-[#1E3F2D] transition-colors line-clamp-1">
-                          {prod.name}
-                        </h3>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xl font-bold text-[#1A261D] group-hover:text-[#1E3F2D] transition-colors line-clamp-1">
+                            {prod.name}
+                          </h3>
+                          {prod.availableQuantity !== null && prod.availableQuantity !== undefined && (
+                            prod.availableQuantity <= 0 ? (
+                              <span className="shrink-0 text-xs font-extrabold px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200">
+                                Out of Stock
+                              </span>
+                            ) : prod.availableQuantity <= (prod.unit?.toLowerCase() === "kg" ? 500 : prod.unit?.toLowerCase() === "quintal" ? 5 : prod.unit?.toLowerCase() === "ton" ? 1 : 10) ? (
+                              <span className="shrink-0 text-xs font-extrabold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-300">
+                                Low Stock: {prod.availableQuantity.toLocaleString("en-IN")} {prod.unit}
+                              </span>
+                            ) : (
+                              <span className="shrink-0 text-xs font-bold px-2.5 py-1 rounded-lg bg-[#EEF4EF] text-[#1E3F2D] border border-[#D5E4D8]">
+                                Stock: {prod.availableQuantity.toLocaleString("en-IN")} {prod.unit}
+                              </span>
+                            )
+                          )}
+                        </div>
 
                         <div className="mt-3.5 bg-[#F5F1E8] rounded-2xl p-3.5 border border-[#E4DFD3] flex items-center justify-between">
                           <div>
@@ -672,9 +716,8 @@ const Home: React.FC = () => {
 
                         <td className="py-4 px-6">
                           <span
-                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black border ${
-                              statusStyles[ord.status] || "bg-slate-100 text-slate-700"
-                            }`}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black border ${statusStyles[ord.status] || "bg-slate-100 text-slate-700"
+                              }`}
                           >
                             <span className="w-1.5 h-1.5 rounded-full bg-current" />
                             {ord.status}
@@ -753,7 +796,10 @@ const Home: React.FC = () => {
 
       {/* 7. TAB 3: MODERN IN-PLACE UPLOAD CROP FORM */}
       {activeTab === "add" && (
-        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 md:p-10 max-w-4xl mx-auto">
+        <div
+          ref={uploadFormRef}
+          className="scroll-mt-20 bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 md:p-10 max-w-4xl mx-auto"
+        >
           <div className="border-b border-slate-100 pb-6 mb-8 flex items-center justify-between">
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-emerald-50 text-emerald-800 rounded-full text-xs font-bold mb-2 border border-emerald-200/60">
@@ -787,18 +833,12 @@ const Home: React.FC = () => {
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
                   Category <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <FarmSelect
                   value={newProduct.category}
-                  onChange={(e) => setNewProduct({ ...newProduct, category: e.target.value })}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all text-sm font-semibold text-slate-800"
-                >
-                  <option value="Grains">🌾 Grains & Cereals (Wheat, Rice, Maize)</option>
-                  <option value="Vegetables">🥬 Fresh Vegetables (Tomato, Potato, Onion)</option>
-                  <option value="Fruits">🍎 Fruits (Mango, Apple, Citrus)</option>
-                  <option value="Pulses">🫘 Pulses & Lentils (Chana, Toor, Moong)</option>
-                  <option value="Spices">🌶️ Spices & Herbs</option>
-                  <option value="Oilseeds">🌻 Oilseeds & Mustard</option>
-                </select>
+                  onChange={(val) => setNewProduct({ ...newProduct, category: val })}
+                  options={APMC_CATEGORY_OPTIONS}
+                  triggerClassName="px-4 py-3 rounded-2xl"
+                />
               </div>
 
               <div>
@@ -818,19 +858,39 @@ const Home: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+                  Total Available Stock <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  placeholder="e.g. 5000"
+                  value={newProduct.availableQuantity}
+                  onChange={(e) => setNewProduct({ ...newProduct, availableQuantity: e.target.value })}
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all text-sm font-medium"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
                   Unit of Measure <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <FarmSelect
                   value={newProduct.unit}
-                  onChange={(e) => setNewProduct({ ...newProduct, unit: e.target.value })}
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none transition-all text-sm font-semibold text-slate-800"
-                >
-                  <option value="kg">Kilogram (kg)</option>
-                  <option value="quintal">Quintal (100 kg)</option>
-                  <option value="ton">Metric Ton</option>
-                  <option value="box">Standard Box / Crate</option>
-                  <option value="dozen">Dozen</option>
-                </select>
+                  onChange={(val) => setNewProduct({ ...newProduct, unit: val })}
+                  options={UNIT_OPTIONS}
+                  triggerClassName="px-4 py-3 rounded-2xl"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <ApmcPriceSuggestionBox
+                  cropName={newProduct.name}
+                  unit={newProduct.unit}
+                  onApplyPrice={(min, max) =>
+                    setNewProduct((prev) => ({ ...prev, priceMin: min, priceMax: max }))
+                  }
+                />
               </div>
 
               <div>

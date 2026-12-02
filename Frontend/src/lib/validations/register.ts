@@ -42,10 +42,6 @@ export const registerSchema = z.object({
     .string()
     .min(2, "State must be at least 2 characters")
     .max(50, "State must be less than 50 characters"),
-  documentNo: z
-    .string()
-    .min(5, "Document number must be at least 5 characters")
-    .max(50, "Document number must be less than 50 characters"),
   proofDocument: z
     .any()
     .refine((file) => file?.size <= MAX_FILE_SIZE, "Max file size is 10MB")

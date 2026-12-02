@@ -227,7 +227,8 @@ const loginUser = async (req, res) => {
 // 4. Google Authentication (Login & Registration)
 const googleAuth = async (req, res) => {
     try {
-        const { credential, userType } = req.body;
+        const { credential, userType, phone, country, state } = req.body;
+        const proofDocument = req.files?.proofDocument?.[0]?.filename || null;
         if (!credential) {
             return res.status(400).json({ message: "Google credential token is required" });
         }
@@ -263,7 +264,7 @@ const googleAuth = async (req, res) => {
 
         let isNewUser = false;
         if (!user) {
-            // If first time user and no valid role specified yet, prompt frontend for role selection
+            // If first time user and onboarding details aren't complete yet, prompt frontend modal
             const validRoles = ['farmer', 'buyer'];
             if (!userType || !validRoles.includes(userType.toLowerCase())) {
                 return res.status(200).json({
@@ -272,7 +273,13 @@ const googleAuth = async (req, res) => {
                     googleEmail: normalizedEmail,
                     googleName: given_name || 'Friend',
                     picture: picture || null,
-                    message: "First-time Google registration requires role selection.",
+                    message: "First-time Google registration requires role and verification details.",
+                });
+            }
+
+            if (!phone || !country || !state || !proofDocument) {
+                return res.status(400).json({
+                    message: "Phone number, country, state, and Government ID Proof document are required to complete Google signup.",
                 });
             }
 
@@ -291,6 +298,10 @@ const googleAuth = async (req, res) => {
                 firstName: given_name || 'Google',
                 lastName: family_name || 'User',
                 email: normalizedEmail,
+                phone: phone.trim(),
+                country: country.trim(),
+                state: state.trim(),
+                proofDocument,
                 username: uniqueUsername,
                 googleId,
                 authProvider: 'google',
@@ -325,14 +336,46 @@ const googleAuth = async (req, res) => {
                 `,
                 text: `Welcome to FarmBridge, ${given_name || 'Friend'}! Your account has been registered with Google as a ${chosenRole === 'farmer' ? 'Farmer' : 'Buyer'}.`,
             }).catch(e => console.error("Welcome email error:", e));
-        } else if (!user.googleId) {
-            // Link existing account with Google if email matches
-            user.googleId = googleId;
-            user.isEmailVerified = true;
-            if (!user.profilePhoto && picture) {
-                user.profilePhoto = picture;
+        } else {
+            let needsSave = false;
+            if (!user.googleId) {
+                // Link existing account with Google if email matches
+                user.googleId = googleId;
+                user.isEmailVerified = true;
+                if (!user.profilePhoto && picture) {
+                    user.profilePhoto = picture;
+                }
+                needsSave = true;
             }
-            await user.save();
+
+            // For existing Google users who haven't completed phone/country/state/ID proof yet
+            const isMissingDetails = !user.phone || !user.country || !user.state || !user.proofDocument;
+            if (isMissingDetails) {
+                if (phone && country && state && proofDocument) {
+                    user.phone = phone.trim();
+                    user.country = country.trim();
+                    user.state = state.trim();
+                    user.proofDocument = proofDocument;
+                    if (userType && ['farmer', 'buyer'].includes(userType.toLowerCase())) {
+                        user.userType = userType.toLowerCase();
+                    }
+                    needsSave = true;
+                } else {
+                    if (needsSave) await user.save();
+                    return res.status(200).json({
+                        isNewUser: false,
+                        requiresProfileCompletion: true,
+                        existingRole: user.userType === 'buyer' ? 'buyer' : 'farmer',
+                        googleEmail: user.email,
+                        googleName: user.firstName || given_name || 'Friend',
+                        message: "Please complete your phone, country, state, and Government ID Proof to continue.",
+                    });
+                }
+            }
+
+            if (needsSave) {
+                await user.save();
+            }
         }
 
         const secret = process.env.JWT_SECRET || 'farmbridge_jwt_secret_dev_key_2026';

@@ -1,6 +1,8 @@
 const Order = require('../models/Order');
 const Product = require('../models/Product');
 const User = require('../models/User');
+const { createNotification } = require('../utils/notify');
+const { deductStockAndNotify } = require('../utils/stockHelper');
 
 // Create a new order (Buyer purchases product from Farmer)
 const createOrder = async (req, res) => {
@@ -28,6 +30,9 @@ const createOrder = async (req, res) => {
     const orderQuantity = Number(quantity);
     const totalAmount = unitPrice * orderQuantity;
 
+    // Validate & deduct available stock (notifies farmer if Low Stock or Out of Stock)
+    await deductStockAndNotify(productId, orderQuantity);
+
     const productImage = product.images && product.images.length > 0 ? product.images[0] : '';
 
     const order = new Order({
@@ -52,6 +57,14 @@ const createOrder = async (req, res) => {
     });
 
     await order.save();
+
+    await createNotification({
+      userId: product.farmerId,
+      type: 'order',
+      title: `New Order: ${product.name}`,
+      message: `Order for ${orderQuantity} ${product.unit || 'kg'} worth ₹${totalAmount.toLocaleString('en-IN')} (${paymentMethod || 'Cash on Delivery'}).`,
+      link: '/sold-products',
+    });
 
     res.status(201).json({
       message: 'Order placed successfully!',
@@ -141,6 +154,17 @@ const updateOrderStatus = async (req, res) => {
     if (paymentStatus) order.paymentStatus = paymentStatus;
 
     await order.save();
+
+    const isFarmerUpdating = order.farmer.toString() === userId;
+    const recipientId = isFarmerUpdating ? order.buyer : order.farmer;
+    const targetLink = isFarmerUpdating ? '/history' : '/sold-products';
+    await createNotification({
+      userId: recipientId,
+      type: 'order',
+      title: `Order ${order.status}: ${order.productName}`,
+      message: `${isFarmerUpdating ? 'Farmer' : 'Buyer'} updated order status to ${order.status}.`,
+      link: targetLink,
+    });
 
     res.status(200).json({
       message: `Order status updated to ${order.status}`,

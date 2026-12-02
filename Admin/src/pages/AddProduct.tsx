@@ -5,6 +5,8 @@ import { toast } from 'react-toastify';
 import { ArrowLeft, Package, UploadCloud, Trash2, Sparkles } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import tokenAtom from '../hooks/tokenAtom';
+import { ApmcPriceSuggestionBox } from '../components/ApmcPriceSuggestionBox';
+import { FarmSelect, APMC_CATEGORY_OPTIONS, UNIT_OPTIONS } from '../components/ui/FarmSelect';
 
 const AddProduct: React.FC = () => {
   const navigate = useNavigate();
@@ -12,8 +14,9 @@ const AddProduct: React.FC = () => {
 
   const [formData, setFormData] = useState({
     name: '',
-    category: 'Grains',
+    category: 'Grains & Pulses',
     minQuantity: '',
+    availableQuantity: '',
     unit: 'kg',
     priceMin: '',
     priceMax: '',
@@ -62,6 +65,9 @@ const AddProduct: React.FC = () => {
     data.append('name', formData.name);
     data.append('category', formData.category);
     data.append('minQuantity', formData.minQuantity);
+    if (formData.availableQuantity) {
+      data.append('availableQuantity', formData.availableQuantity);
+    }
     data.append('unit', formData.unit);
     data.append('priceMin', formData.priceMin);
     data.append('priceMax', formData.priceMax || formData.priceMin);
@@ -144,18 +150,11 @@ const AddProduct: React.FC = () => {
               <label className="block text-xs font-semibold uppercase tracking-wider text-[#1A261D] mb-1.5">
                 Category <span className="text-[#842A2A]">*</span>
               </label>
-              <select
+              <FarmSelect
                 value={formData.category}
-                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-[#FAF8F3] border border-[#E8E4DA] rounded-xl focus:bg-[#FFFFFF] focus:border-[#1E3F2D] outline-none transition-all text-sm font-semibold text-[#1A261D]"
-              >
-                <option value="Grains">🌾 Grains & Cereals (Wheat, Rice, Maize)</option>
-                <option value="Vegetables">🥬 Fresh Vegetables (Tomato, Potato, Onion)</option>
-                <option value="Fruits">🍎 Fruits (Mango, Apple, Citrus)</option>
-                <option value="Pulses">🫘 Pulses & Lentils (Chana, Toor, Moong)</option>
-                <option value="Spices">🌶️ Spices & Herbs</option>
-                <option value="Oilseeds">🌻 Oilseeds & Mustard</option>
-              </select>
+                onChange={(val) => setFormData({ ...formData, category: val })}
+                options={APMC_CATEGORY_OPTIONS}
+              />
             </div>
 
             <div>
@@ -175,19 +174,38 @@ const AddProduct: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-[#1A261D] mb-1.5">
+                Total Available Stock <span className="text-[#842A2A]">*</span>
+              </label>
+              <input
+                type="number"
+                required
+                min="1"
+                placeholder="e.g. 5000"
+                value={formData.availableQuantity}
+                onChange={(e) => setFormData({ ...formData, availableQuantity: e.target.value })}
+                className="w-full px-3.5 py-2.5 bg-[#FAF8F3] border border-[#E8E4DA] rounded-xl focus:bg-[#FFFFFF] focus:border-[#1E3F2D] outline-none transition-all text-sm font-medium text-[#1A261D]"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#1A261D] mb-1.5">
                 Unit of Measure <span className="text-[#842A2A]">*</span>
               </label>
-              <select
+              <FarmSelect
                 value={formData.unit}
-                onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                className="w-full px-3.5 py-2.5 bg-[#FAF8F3] border border-[#E8E4DA] rounded-xl focus:bg-[#FFFFFF] focus:border-[#1E3F2D] outline-none transition-all text-sm font-semibold text-[#1A261D]"
-              >
-                <option value="kg">Kilogram (kg)</option>
-                <option value="quintal">Quintal (100 kg)</option>
-                <option value="ton">Metric Ton</option>
-                <option value="box">Standard Box / Crate</option>
-                <option value="dozen">Dozen</option>
-              </select>
+                onChange={(val) => setFormData({ ...formData, unit: val })}
+                options={UNIT_OPTIONS}
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <ApmcPriceSuggestionBox
+                cropName={formData.name}
+                unit={formData.unit}
+                onApplyPrice={(min, max) =>
+                  setFormData((prev) => ({ ...prev, priceMin: min, priceMax: max }))
+                }
+              />
             </div>
 
             <div>

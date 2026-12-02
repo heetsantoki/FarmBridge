@@ -19,6 +19,11 @@ const orderRoutes = require('./routes/orderRoutes');
 const analyticsRoutes = require('./routes/analyticsRoutes');
 const mandiRoutes = require('./routes/mandiRoutes');
 const issueRoutes = require('./routes/issueRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const negotiationRoutes = require('./routes/negotiationRoutes');
+const reviewRoutes = require('./routes/reviewRoutes');
+const weatherRoutes = require('./routes/weatherRoutes');
+const aiRoutes = require('./routes/aiRoutes');
 
 app.use('/api/user', userRoutes);
 app.use('/api/product', productRoutes);
@@ -26,6 +31,11 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/mandi', mandiRoutes);
 app.use('/api/issues', issueRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/negotiations', negotiationRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/weather', weatherRoutes);
+app.use('/api/ai', aiRoutes);
 
 // Global error handler
 app.use((err, req, res, next) => {

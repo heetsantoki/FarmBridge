@@ -17,7 +17,7 @@ import { LanguageSelector } from "../components/LanguageSelector";
 import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { GoogleLogin } from "@react-oauth/google";
-import { GoogleRoleModal } from "../components/GoogleRoleModal";
+import { GoogleRoleModal, GoogleOnboardingData } from "../components/GoogleRoleModal";
 
 export default function LoginPage() {
   const { t } = useTranslation();
@@ -28,7 +28,12 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [googleModalOpen, setGoogleModalOpen] = useState(false);
   const [pendingGoogleToken, setPendingGoogleToken] = useState("");
-  const [pendingGoogleInfo, setPendingGoogleInfo] = useState<{ name: string; email: string }>({ name: "", email: "" });
+  const [pendingGoogleInfo, setPendingGoogleInfo] = useState<{
+    name: string;
+    email: string;
+    initialStep?: 1 | 2;
+    initialRole?: "farmer" | "buyer";
+  }>({ name: "", email: "" });
   const navigate = useNavigate();
 
   const handleLoginSuccessRedirect = (role: string, token: string, user?: any) => {
@@ -73,12 +78,14 @@ export default function LoginPage() {
         credential: credentialResponse.credential,
       });
 
-      // If brand new user, ask for their role!
-      if (response.data.requiresRoleSelection) {
+      // If brand new user OR existing Google user missing verification details, open modal!
+      if (response.data.requiresRoleSelection || response.data.requiresProfileCompletion) {
         setPendingGoogleToken(credentialResponse.credential);
         setPendingGoogleInfo({
           name: response.data.googleName || "",
           email: response.data.googleEmail || "",
+          initialStep: response.data.requiresProfileCompletion ? 2 : 1,
+          initialRole: response.data.existingRole === "buyer" ? "buyer" : "farmer",
         });
         setGoogleModalOpen(true);
         return;
@@ -96,19 +103,26 @@ export default function LoginPage() {
     }
   };
 
-  const handleRoleSelected = async (chosenRole: "farmer" | "buyer") => {
+  const handleRoleSelected = async (onboarding: GoogleOnboardingData) => {
     try {
       setIsLoading(true);
-      const response = await axios.post("http://localhost:5000/api/user/google-auth", {
-        credential: pendingGoogleToken,
-        userType: chosenRole,
+      const formData = new FormData();
+      formData.append("credential", pendingGoogleToken);
+      formData.append("userType", onboarding.role);
+      formData.append("phone", onboarding.phone);
+      formData.append("country", onboarding.country);
+      formData.append("state", onboarding.state);
+      formData.append("proofDocument", onboarding.proofDocument);
+
+      const response = await axios.post("http://localhost:5000/api/user/google-auth", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
       });
 
       toast.success("Welcome to FarmBridge! Account registered successfully.");
       setGoogleModalOpen(false);
       handleLoginSuccessRedirect(response.data.role, response.data.token, response.data.user);
     } catch (err: any) {
-      const msg = err.response?.data?.message || "Failed to complete role selection. Please try again.";
+      const msg = err.response?.data?.message || "Failed to complete Google onboarding. Please try again.";
       toast.error(msg);
     } finally {
       setIsLoading(false);
@@ -259,6 +273,8 @@ export default function LoginPage() {
         isOpen={googleModalOpen}
         googleName={pendingGoogleInfo.name}
         googleEmail={pendingGoogleInfo.email}
+        initialStep={pendingGoogleInfo.initialStep}
+        initialRole={pendingGoogleInfo.initialRole}
         onSelectRole={handleRoleSelected}
         onCancel={() => setGoogleModalOpen(false)}
         isLoading={isLoading}

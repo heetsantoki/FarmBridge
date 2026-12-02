@@ -23,7 +23,7 @@ router.post('/register', upload.fields([{ name: 'proofDocument' }, { name: 'prof
 
 // Login & Google Auth
 router.post('/login', loginUser);
-router.post('/google-auth', googleAuth);
+router.post('/google-auth', upload.fields([{ name: 'proofDocument' }]), googleAuth);
 
 // Enhanced 3-Step Password Reset
 router.post('/forgot-password', requestPasswordReset);

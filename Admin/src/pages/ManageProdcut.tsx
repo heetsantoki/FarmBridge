@@ -14,6 +14,7 @@ import {
   Edit3,
   X
 } from "lucide-react";
+import { FarmSelect, APMC_CATEGORY_OPTIONS, UNIT_OPTIONS } from "../components/ui/FarmSelect";
 
 interface Product {
   _id: string;
@@ -25,6 +26,8 @@ interface Product {
     max: number;
   };
   minQuantity: number;
+  availableQuantity?: number | null;
+  initialQuantity?: number | null;
   unit: string;
   qualityCertificateNo?: string;
   qualityParameters?: string;
@@ -45,6 +48,7 @@ const ManageProduct: React.FC = () => {
     name: "",
     category: "",
     minQuantity: "",
+    availableQuantity: "",
     unit: "",
     priceMin: "",
     priceMax: "",
@@ -99,6 +103,7 @@ const ManageProduct: React.FC = () => {
       name: prod.name,
       category: prod.category,
       minQuantity: String(prod.minQuantity || ""),
+      availableQuantity: prod.availableQuantity !== null && prod.availableQuantity !== undefined ? String(prod.availableQuantity) : "",
       unit: prod.unit || "kg",
       priceMin: String(prod.priceRange?.min || ""),
       priceMax: String(prod.priceRange?.max || ""),
@@ -118,6 +123,9 @@ const ManageProduct: React.FC = () => {
     data.append("name", editFormData.name);
     data.append("category", editFormData.category);
     data.append("minQuantity", editFormData.minQuantity);
+    if (editFormData.availableQuantity !== "") {
+      data.append("availableQuantity", editFormData.availableQuantity);
+    }
     data.append("unit", editFormData.unit);
     data.append("priceMin", editFormData.priceMin);
     data.append("priceMax", editFormData.priceMax);
@@ -313,9 +321,25 @@ const ManageProduct: React.FC = () => {
                           <span className="text-xs font-normal text-[#5C6B5F]"> / {prod.unit}</span>
                         </div>
                       </div>
-                      <span className="text-[11px] px-2 py-0.5 bg-[#EEF4EF] text-[#1E3F2D] border border-[#D5E4D8] rounded-md font-semibold">
-                        Active
-                      </span>
+                      {prod.availableQuantity !== null && prod.availableQuantity !== undefined ? (
+                        prod.availableQuantity <= 0 ? (
+                          <span className="text-[11px] px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-md font-bold">
+                            Out of Stock
+                          </span>
+                        ) : prod.availableQuantity <= (prod.unit?.toLowerCase() === "kg" ? 500 : prod.unit?.toLowerCase() === "quintal" ? 5 : 10) ? (
+                          <span className="text-[11px] px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-md font-bold">
+                            Low: {prod.availableQuantity} {prod.unit}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] px-2 py-0.5 bg-[#EEF4EF] text-[#1E3F2D] border border-[#D5E4D8] rounded-md font-semibold">
+                            Stock: {prod.availableQuantity.toLocaleString("en-IN")} {prod.unit}
+                          </span>
+                        )
+                      ) : (
+                        <span className="text-[11px] px-2 py-0.5 bg-[#EEF4EF] text-[#1E3F2D] border border-[#D5E4D8] rounded-md font-semibold">
+                          Active
+                        </span>
+                      )}
                     </div>
 
                     {prod.qualityCertificateNo && (
@@ -384,22 +408,15 @@ const ManageProduct: React.FC = () => {
 
                 <div>
                   <label className="block uppercase text-[#5C6B5F] mb-1">Category</label>
-                  <select
+                  <FarmSelect
                     value={editFormData.category}
-                    onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#FAF8F3] border border-[#E8E4DA] rounded-xl focus:border-[#1E3F2D] outline-none text-sm text-[#1A261D]"
-                  >
-                    <option value="Grains">Grains & Cereals</option>
-                    <option value="Vegetables">Fresh Vegetables</option>
-                    <option value="Fruits">Seasonal Fruits</option>
-                    <option value="Pulses">Pulses & Lentils</option>
-                    <option value="Spices">Spices & Herbs</option>
-                    <option value="Oilseeds">Oilseeds & Mustard</option>
-                  </select>
+                    onChange={(val) => setEditFormData({ ...editFormData, category: val })}
+                    options={APMC_CATEGORY_OPTIONS}
+                  />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
                 <div>
                   <label className="block uppercase text-[#5C6B5F] mb-1">Min Price (₹)</label>
                   <input
@@ -431,17 +448,24 @@ const ManageProduct: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block uppercase text-[#5C6B5F] mb-1">Unit</label>
-                  <select
-                    value={editFormData.unit}
-                    onChange={(e) => setEditFormData({ ...editFormData, unit: e.target.value })}
+                  <label className="block uppercase text-[#5C6B5F] mb-1">Available Stock</label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="e.g. 5000"
+                    value={editFormData.availableQuantity}
+                    onChange={(e) => setEditFormData({ ...editFormData, availableQuantity: e.target.value })}
                     className="w-full px-3 py-2 bg-[#FAF8F3] border border-[#E8E4DA] rounded-xl focus:border-[#1E3F2D] outline-none text-sm text-[#1A261D]"
-                  >
-                    <option value="kg">kg</option>
-                    <option value="quintal">quintal</option>
-                    <option value="ton">ton</option>
-                    <option value="box">box</option>
-                  </select>
+                  />
+                </div>
+                <div>
+                  <label className="block uppercase text-[#5C6B5F] mb-1">Unit</label>
+                  <FarmSelect
+                    value={editFormData.unit}
+                    onChange={(val) => setEditFormData({ ...editFormData, unit: val })}
+                    options={UNIT_OPTIONS}
+                    triggerClassName="px-3 py-2"
+                  />
                 </div>
               </div>
 

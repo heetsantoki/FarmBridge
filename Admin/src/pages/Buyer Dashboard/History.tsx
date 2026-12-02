@@ -10,6 +10,8 @@ import {
   Calendar,
   Check,
   XCircle,
+  Star,
+  X,
 } from "lucide-react";
 import axios from "axios";
 import { toast } from "react-toastify";
@@ -144,6 +146,11 @@ const History: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
+  const [myReviews, setMyReviews] = useState<Record<string, { rating: number; comment: string }>>({});
+  const [reviewOrder, setReviewOrder] = useState<Order | null>(null);
+  const [ratingValue, setRatingValue] = useState<number>(5);
+  const [reviewComment, setReviewComment] = useState<string>("");
+  const [submittingReview, setSubmittingReview] = useState<boolean>(false);
 
   const token = localStorage.getItem("token");
 
@@ -158,6 +165,19 @@ const History: React.FC = () => {
         headers: { Authorization: `Bearer ${token}` },
       });
       setOrders(res.data || []);
+
+      try {
+        const revRes = await axios.get("http://localhost:5000/api/reviews/my-reviews", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const map: Record<string, { rating: number; comment: string }> = {};
+        (revRes.data || []).forEach((r: any) => {
+          if (r.order) map[r.order] = { rating: r.rating, comment: r.comment };
+        });
+        setMyReviews(map);
+      } catch (e) {
+        // ignore review lookup error
+      }
     } catch (err: any) {
       console.error("Error fetching orders:", err);
       toast.error(err.response?.data?.message || "Failed to fetch orders");
@@ -219,6 +239,35 @@ const History: React.FC = () => {
       );
     } catch (err: any) {
       toast.error(err.response?.data?.message || "Failed to cancel order");
+    }
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewOrder || !token) return;
+    setSubmittingReview(true);
+    try {
+      await axios.post(
+        "http://localhost:5000/api/reviews",
+        {
+          orderId: reviewOrder._id,
+          rating: ratingValue,
+          comment: reviewComment,
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success("Review submitted! Thank you for your feedback.");
+      setMyReviews((prev) => ({
+        ...prev,
+        [reviewOrder._id]: { rating: ratingValue, comment: reviewComment },
+      }));
+      setReviewOrder(null);
+      setReviewComment("");
+      setRatingValue(5);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Failed to submit review");
+    } finally {
+      setSubmittingReview(false);
     }
   };
 
@@ -363,6 +412,27 @@ const History: React.FC = () => {
                         {tTxt.cannotCancelDispatched}
                       </span>
                     )}
+
+                    {ord.status === "Delivered" && (
+                      myReviews[ord._id] ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                          {myReviews[ord._id].rating}/5 Reviewed
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setReviewOrder(ord);
+                            setRatingValue(5);
+                            setReviewComment("");
+                          }}
+                          className="px-3 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold transition-all flex items-center gap-1 shadow-soft-xs"
+                        >
+                          <Star className="w-3.5 h-3.5 text-amber-600" />
+                          Rate &amp; Review
+                        </button>
+                      )
+                    )}
                   </div>
                 </div>
 
@@ -467,6 +537,87 @@ const History: React.FC = () => {
               </motion.div>
             );
           })}
+        </div>
+      )}
+
+      {/* Rating & Review Modal */}
+      {reviewOrder && (
+        <div className="fixed inset-0 bg-[#142C1F]/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-[#FAF8F3] rounded-2xl max-w-md w-full p-6 shadow-xl border border-[#E8E4DA] relative">
+            <button
+              onClick={() => setReviewOrder(null)}
+              className="absolute top-4 right-4 text-[#7F8B82] hover:text-[#1A261D] p-1"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-xs font-bold mb-2">
+              <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-600" />
+              Rate Delivered Crop
+            </div>
+            <h3 className="text-lg font-bold text-[#1A261D]">{reviewOrder.productName}</h3>
+            <p className="text-xs text-[#5C6B5F] mb-4">
+              Farmer: {reviewOrder.farmer?.firstName} {reviewOrder.farmer?.lastName}
+            </p>
+
+            <form onSubmit={handleSubmitReview} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-[#1A261D] mb-2">
+                  Select Quality Rating (1–5 Stars)
+                </label>
+                <div className="flex items-center gap-2">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      type="button"
+                      key={star}
+                      onClick={() => setRatingValue(star)}
+                      className="p-1.5 rounded-lg hover:scale-110 transition-transform"
+                    >
+                      <Star
+                        className={`w-7 h-7 ${
+                          star <= ratingValue
+                            ? "fill-amber-400 text-amber-500"
+                            : "text-gray-300"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                  <span className="ml-2 text-sm font-bold text-[#18392B]">
+                    {ratingValue} / 5
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#1A261D] mb-1.5">
+                  Review Feedback (Freshness, Packaging, Delivery)
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="Share your experience with produce quality and farmer dispatch..."
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-white border border-[#E8E4DA] rounded-xl text-xs focus:border-[#1E3F2D] outline-none"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={submittingReview}
+                  className="flex-1 py-2.5 bg-[#1E3F2D] hover:bg-[#152F21] text-white rounded-xl text-xs font-bold disabled:opacity-50"
+                >
+                  {submittingReview ? "Submitting..." : "Submit Review"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReviewOrder(null)}
+                  className="px-4 py-2.5 bg-white border border-[#E8E4DA] text-[#5C6B5F] rounded-xl text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

@@ -34,7 +34,7 @@ import {
 } from "../components/ui/Select";
 import { GoogleLogin } from "@react-oauth/google";
 import { toast } from "react-toastify";
-import { GoogleRoleModal } from "../components/GoogleRoleModal";
+import { GoogleRoleModal, GoogleOnboardingData } from "../components/GoogleRoleModal";
 
 // User Type Selection Component with Google Auth option
 function UserTypeSelection({ 
@@ -241,7 +241,7 @@ function ContactInfo({ form }: { form: ReturnType<typeof useForm<RegisterFormDat
               <SelectTrigger className={errors.country ? "border-red-500" : ""}>
                 <SelectValue placeholder={t("contactInfo.selectCountry")} />
               </SelectTrigger>
-              <SelectContent position="popper" side="bottom" align="start" className="max-h-[200px] overflow-y-auto">
+              <SelectContent position="popper" side="bottom" align="start" className="max-h-[200px] overflow-y-auto bg-white opacity-100 border border-[#E8E4DA] shadow-lg rounded-xl z-50">
                 {countries.map((country) => (
                   <SelectItem key={country.isoCode} value={country.isoCode}>
                     {country.name}
@@ -257,7 +257,7 @@ function ContactInfo({ form }: { form: ReturnType<typeof useForm<RegisterFormDat
               <SelectTrigger className={errors.state ? "border-red-500" : ""}>
                 <SelectValue placeholder={t("contactInfo.selectState")} />
               </SelectTrigger>
-              <SelectContent position="popper" side="bottom" align="start" className="max-h-[200px] overflow-y-auto">
+              <SelectContent position="popper" side="bottom" align="start" className="max-h-[200px] overflow-y-auto bg-white opacity-100 border border-[#E8E4DA] shadow-lg rounded-xl z-50">
                 {states.length > 0 ? (
                   states.map((state) => (
                     <SelectItem key={state.isoCode} value={state.isoCode}>
@@ -298,17 +298,6 @@ function DocumentUpload({ form }: { form: ReturnType<typeof useForm<RegisterForm
         <p className="text-muted-foreground">{t("documentUpload.subtitle")}</p>
       </div>
       <div className="grid gap-6">
-        <div className="space-y-2">
-          <Label htmlFor="documentNo">{t("documentUpload.documentNo")}</Label>
-          <Input
-            id="documentNo"
-            {...register("documentNo")}
-            className={errors.documentNo ? "border-red-500" : ""}
-          />
-          {errors.documentNo && (
-            <p className="text-sm text-red-500">{errors.documentNo.message}</p>
-          )}
-        </div>
         <div className="space-y-2">
           <Label htmlFor="proofDocument">{t("documentUpload.proofDocument")}</Label>
           <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-dashed rounded-md hover:border-green-400 transition-colors">
@@ -375,6 +364,7 @@ function OTPVerificationStep({
   onOtpChange,
   onResendOtp,
   isSendingOtp,
+  resendCooldown,
   otpError,
 }: {
   email: string;
@@ -382,6 +372,7 @@ function OTPVerificationStep({
   onOtpChange: (val: string) => void;
   onResendOtp: () => void;
   isSendingOtp: boolean;
+  resendCooldown: number;
   otpError: string;
 }) {
   return (
@@ -418,11 +409,15 @@ function OTPVerificationStep({
           <button
             type="button"
             onClick={onResendOtp}
-            disabled={isSendingOtp}
-            className="text-xs font-semibold text-[#1E3F2D] hover:underline flex items-center justify-center gap-1.5 mx-auto"
+            disabled={isSendingOtp || resendCooldown > 0}
+            className="text-xs font-semibold text-[#1E3F2D] hover:underline disabled:text-[#8E9B91] disabled:no-underline disabled:cursor-not-allowed flex items-center justify-center gap-1.5 mx-auto transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSendingOtp ? "animate-spin" : ""}`} />
-            {isSendingOtp ? "Sending New Code..." : "Resend Verification Code"}
+            {isSendingOtp
+              ? "Sending New Code..."
+              : resendCooldown > 0
+              ? `Resend Verification Code in ${resendCooldown}s`
+              : "Resend Verification Code"}
           </button>
         </div>
       </div>
@@ -475,10 +470,16 @@ export default function RegisterPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [otpValue, setOtpValue] = useState("");
   const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [otpError, setOtpError] = useState("");
   const [googleModalOpen, setGoogleModalOpen] = useState(false);
   const [pendingGoogleToken, setPendingGoogleToken] = useState("");
-  const [pendingGoogleInfo, setPendingGoogleInfo] = useState<{ name: string; email: string }>({ name: "", email: "" });
+  const [pendingGoogleInfo, setPendingGoogleInfo] = useState<{
+    name: string;
+    email: string;
+    initialStep?: 1 | 2;
+    initialRole?: "farmer" | "buyer";
+  }>({ name: "", email: "" });
 
   const form = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
@@ -492,8 +493,18 @@ export default function RegisterPage() {
   const userType = watch("userType");
   const email = watch("email");
 
+  // 20-second countdown timer for Resend OTP
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
+
   // Step 5 is OTP verification, Step 6 is Complete
   const sendOtpRequest = async () => {
+    if (resendCooldown > 0) return false;
     setIsSendingOtp(true);
     setOtpError("");
     try {
@@ -501,6 +512,7 @@ export default function RegisterPage() {
         email: getValues("email"),
       });
       toast.success(res.data?.message || "Verification code dispatched to your email!");
+      setResendCooldown(20);
       return true;
     } catch (err: any) {
       const msg = err.response?.data?.message || "Failed to dispatch verification code";
@@ -517,14 +529,15 @@ export default function RegisterPage() {
       setIsSubmitting(true);
       const res = await axios.post("http://localhost:5000/api/user/google-auth", {
         credential: credentialResponse.credential,
-        userType: userType,
       });
 
-      if (res.data.requiresRoleSelection) {
+      if (res.data.requiresRoleSelection || res.data.requiresProfileCompletion) {
         setPendingGoogleToken(credentialResponse.credential);
         setPendingGoogleInfo({
           name: res.data.googleName || "",
           email: res.data.googleEmail || "",
+          initialStep: res.data.requiresProfileCompletion ? 2 : 1,
+          initialRole: res.data.existingRole === "buyer" ? "buyer" : "farmer",
         });
         setGoogleModalOpen(true);
         return;
@@ -543,12 +556,19 @@ export default function RegisterPage() {
     }
   };
 
-  const handleRoleSelected = async (chosenRole: "farmer" | "buyer") => {
+  const handleRoleSelected = async (onboarding: GoogleOnboardingData) => {
     try {
       setIsSubmitting(true);
-      const res = await axios.post("http://localhost:5000/api/user/google-auth", {
-        credential: pendingGoogleToken,
-        userType: chosenRole,
+      const formData = new FormData();
+      formData.append("credential", pendingGoogleToken);
+      formData.append("userType", onboarding.role);
+      formData.append("phone", onboarding.phone);
+      formData.append("country", onboarding.country);
+      formData.append("state", onboarding.state);
+      formData.append("proofDocument", onboarding.proofDocument);
+
+      const res = await axios.post("http://localhost:5000/api/user/google-auth", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
       });
 
       toast.success("Welcome to FarmBridge! Account registered successfully.");
@@ -616,7 +636,7 @@ export default function RegisterPage() {
       case 3:
         return ["email", "phone", "country", "state"];
       case 4:
-        return ["documentNo", "proofDocument", "profilePhoto"];
+        return ["proofDocument", "profilePhoto"];
       default:
         return [];
     }
@@ -674,6 +694,7 @@ export default function RegisterPage() {
                   onOtpChange={setOtpValue}
                   onResendOtp={sendOtpRequest}
                   isSendingOtp={isSendingOtp}
+                  resendCooldown={resendCooldown}
                   otpError={otpError}
                 />
               )}
@@ -744,6 +765,8 @@ export default function RegisterPage() {
         isOpen={googleModalOpen}
         googleName={pendingGoogleInfo.name}
         googleEmail={pendingGoogleInfo.email}
+        initialStep={pendingGoogleInfo.initialStep}
+        initialRole={pendingGoogleInfo.initialRole}
         onSelectRole={handleRoleSelected}
         onCancel={() => setGoogleModalOpen(false)}
         isLoading={isSubmitting}

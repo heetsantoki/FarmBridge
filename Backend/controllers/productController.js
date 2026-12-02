@@ -9,6 +9,7 @@ const createProduct = async (req, res) => {
       name,
       category,
       minQuantity,
+      availableQuantity,
       unit,
       priceMin,
       priceMax,
@@ -18,6 +19,11 @@ const createProduct = async (req, res) => {
       farmerId
     } = req.body;
 
+    const parsedAvailable =
+      availableQuantity !== undefined && availableQuantity !== '' && !isNaN(Number(availableQuantity))
+        ? Math.max(0, Number(availableQuantity))
+        : null;
+
     const images = req.files.map(file => `/uploads/productImages/${file.filename}`);
     fid = req.user.id
     const product = new Product({
@@ -25,6 +31,8 @@ const createProduct = async (req, res) => {
       name,
       category,
       minQuantity,
+      availableQuantity: parsedAvailable,
+      initialQuantity: parsedAvailable,
       unit,
       priceRange: {
         min: parseFloat(priceMin),
@@ -130,6 +138,7 @@ const updateProduct = async (req, res) => {
       name,
       category,
       minQuantity,
+      availableQuantity,
       unit,
       priceMin,
       priceMax,
@@ -141,6 +150,13 @@ const updateProduct = async (req, res) => {
     if (name) existingProduct.name = name;
     if (category) existingProduct.category = category;
     if (minQuantity) existingProduct.minQuantity = Number(minQuantity);
+    if (availableQuantity !== undefined && availableQuantity !== '' && !isNaN(Number(availableQuantity))) {
+      const nextStock = Math.max(0, Number(availableQuantity));
+      existingProduct.availableQuantity = nextStock;
+      if (!existingProduct.initialQuantity || nextStock > existingProduct.initialQuantity) {
+        existingProduct.initialQuantity = nextStock;
+      }
+    }
     if (unit) existingProduct.unit = unit;
     if (priceMin !== undefined || priceMax !== undefined) {
       existingProduct.priceRange = {

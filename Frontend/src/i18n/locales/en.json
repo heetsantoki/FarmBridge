@@ -432,7 +432,7 @@
     "title": "Document Upload",
     "subtitle": "Please provide the required documents",
     "documentNo": "Document Number",
-    "proofDocument": "Proof Document",
+    "proofDocument": "Government ID Proof (like Aadhar card, PAN, Driving license)",
     "profilePhoto": "Profile Photo",
     "uploadText": "Upload a file",
     "dragDropText": "or drag and drop",

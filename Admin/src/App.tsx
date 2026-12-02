@@ -39,6 +39,7 @@ import ApmcPricesPage from './pages/ApmcPricesPage';
 import { LocationProvider } from './contexts/LocationContext';
 import { LocationPromptModal } from './components/LocationPromptModal';
 import { LocationSelectorModal } from './components/LocationSelectorModal';
+import { FarmBridgeAiChat } from './components/FarmBridgeAiChat';
 
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -80,15 +81,15 @@ function AppLayout() {
 
             {/* Main Content */}
             <main
-              className={`min-h-screen bg-[#FBF9F5] font-sans antialiased text-[#1A261D] transition-all ${
-                !isLoginPage ? 'lg:pl-[260px] pt-16' : ''
-              }`}
+              className={`min-h-screen bg-[#FBF9F5] font-sans antialiased text-[#1A261D] transition-all ${!isLoginPage ? 'lg:pl-[260px] pt-16' : ''
+                }`}
             >
               <div className="w-full max-w-full min-w-0 px-4 sm:px-6 lg:px-8 py-6">
                 <Outlet />
               </div>
             </main>
           </div>
+          {!isLoginPage && <FarmBridgeAiChat />}
         </TooltipProvider>
       </LocationProvider>
     </QueryClientProvider>

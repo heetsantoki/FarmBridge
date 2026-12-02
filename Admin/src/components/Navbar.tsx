@@ -1,13 +1,26 @@
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { HiSearch, HiOutlineBell } from "react-icons/hi";
+import { HiOutlineBell } from "react-icons/hi";
 import toast from "react-hot-toast";
 import { LanguageSelector } from "../components/LanguageSelector";
 import { useTranslation } from "../hooks/useTranslation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import axios from "axios";
 import { useRecoilValue } from "recoil";
 import roleAtom from "../hooks/roleAtom";
-import { User, LogOut, ChevronDown, Sparkles, MapPin, Menu as MenuIcon, X } from "lucide-react";
+import {
+  User,
+  LogOut,
+  ChevronDown,
+  Sparkles,
+  MapPin,
+  Menu as MenuIcon,
+  X,
+  ShoppingBag,
+  Handshake,
+  Star,
+  Bell,
+  CheckCheck,
+} from "lucide-react";
 import logo from "../assets/logo.png";
 import { useLocationContext } from "../contexts/LocationContext";
 import { motion, AnimatePresence } from "framer-motion";
@@ -20,6 +33,16 @@ interface UserProfile {
   email?: string;
 }
 
+interface NotificationItem {
+  _id: string;
+  type: "order" | "negotiation" | "review" | "weather" | "system";
+  title: string;
+  message: string;
+  link: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
 const Navbar = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -29,6 +52,10 @@ const Navbar = () => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const notifRef = useRef<HTMLDivElement>(null);
   const token = localStorage.getItem("token") || localStorage.getItem("authToken");
   const profilePicUrl = user?.profilePhoto || "/default-avatar.png";
   const { selectedMarket, locationConfig } = useLocationContext();
@@ -72,6 +99,72 @@ const Navbar = () => {
 
     fetchUserProfile();
   }, [navigate, token]);
+
+  const fetchNotifications = async () => {
+    if (!token) return;
+    try {
+      const res = await axios.get("http://localhost:5000/api/notifications", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setNotifications(res.data?.notifications || []);
+      setUnreadCount(res.data?.unreadCount || 0);
+    } catch (err) {
+      // ignore quietly on background poll
+    }
+  };
+
+  useEffect(() => {
+    if (!token || location.pathname === "/") return;
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 15000);
+    return () => clearInterval(interval);
+  }, [token, location.pathname]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setShowNotifications(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const handleMarkAsRead = async (notif: NotificationItem) => {
+    if (!notif.isRead && token) {
+      try {
+        await axios.put(
+          `http://localhost:5000/api/notifications/${notif._id}/read`,
+          {},
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        setNotifications((prev) =>
+          prev.map((n) => (n._id === notif._id ? { ...n, isRead: true } : n))
+        );
+        setUnreadCount((c) => Math.max(0, c - 1));
+      } catch (e) {
+        // ignore
+      }
+    }
+    setShowNotifications(false);
+    if (notif.link) navigate(notif.link);
+  };
+
+  const handleMarkAllRead = async () => {
+    if (!token || unreadCount === 0) return;
+    try {
+      await axios.put(
+        "http://localhost:5000/api/notifications/read-all",
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+      toast.success("All notifications marked as read");
+    } catch (e) {
+      toast.error("Failed to mark notifications read");
+    }
+  };
 
   const fullName = user?.firstName
     ? `${user.firstName} ${user.lastName || ""}`.trim()
@@ -126,18 +219,6 @@ const Navbar = () => {
           </Link>
         </div>
 
-        {/* Center: Search bar simulation (Desktop only >= 1024px) */}
-        <Link
-          to="/apmc-prices"
-          className="hidden xl:flex items-center w-72 lg:w-80 px-3.5 py-1.5 bg-[#F4F1E8] border border-[#E4DFD3] rounded-xl text-xs text-[#6F7A71] gap-2 hover:border-[#D0C9BA] transition-colors"
-        >
-          <HiSearch className="text-base text-[#6F7A71]" />
-          <span className="flex-1 truncate">Search crops, mandi prices...</span>
-          <kbd className="px-1.5 py-0.5 bg-[#FAF8F3] border border-[#DFD9CD] rounded text-[10px] text-[#6F7A71] font-mono shadow-soft-xs">
-            APMC
-          </kbd>
-        </Link>
-
         {/* Right Actions */}
         <div className="flex items-center gap-1.5 sm:gap-3">
           {role !== "admin" && (
@@ -146,15 +227,118 @@ const Navbar = () => {
             </div>
           )}
 
-          {/* Notification Bell */}
-          <button
-            onClick={() => toast("All caught up! No unread notifications.")}
-            className="relative p-2 rounded-xl text-[#3A4B3F] hover:text-[#183B2B] hover:bg-[#F0ECE2] transition-colors"
-            title="Notifications"
-          >
-            <HiOutlineBell className="text-xl" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#2E6845] ring-2 ring-[#FBF9F5]"></span>
-          </button>
+          {/* Notification Bell & Dropdown */}
+          <div className="relative" ref={notifRef}>
+            <button
+              onClick={() => {
+                setShowNotifications((prev) => !prev);
+                if (!showNotifications) fetchNotifications();
+              }}
+              className="relative p-2 rounded-xl text-[#3A4B3F] hover:text-[#183B2B] hover:bg-[#F0ECE2] transition-colors"
+              title="Notifications"
+            >
+              <HiOutlineBell className="text-xl" />
+              {unreadCount > 0 ? (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-[#FBF9F5]">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              ) : (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#2E6845]/50 ring-2 ring-[#FBF9F5]"></span>
+              )}
+            </button>
+
+            <AnimatePresence>
+              {showNotifications && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                  transition={{ duration: 0.15 }}
+                  className="absolute right-0 mt-2 w-80 sm:w-96 bg-[#FAF8F3] border border-[#E8E4DA] rounded-2xl shadow-xl z-50 overflow-hidden"
+                >
+                  <div className="px-4 py-3 border-b border-[#E8E4DA] bg-[#F2EDE2]/70 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Bell className="w-4 h-4 text-[#1E3F2D]" />
+                      <span className="text-xs font-bold text-[#1A261D]">
+                        Notifications {unreadCount > 0 && `(${unreadCount} new)`}
+                      </span>
+                    </div>
+                    {unreadCount > 0 && (
+                      <button
+                        onClick={handleMarkAllRead}
+                        className="text-[11px] font-semibold text-[#1E3F2D] hover:underline inline-flex items-center gap-1"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-[#EFECE3]">
+                    {notifications.length === 0 ? (
+                      <div className="py-10 px-4 text-center text-xs text-[#6F7A71]">
+                        <Bell className="w-7 h-7 mx-auto text-[#B5BEB7] mb-2" />
+                        All caught up! No notifications yet.
+                      </div>
+                    ) : (
+                      notifications.map((notif) => (
+                        <button
+                          key={notif._id}
+                          onClick={() => handleMarkAsRead(notif)}
+                          className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors hover:bg-[#F2EDE2]/70 ${
+                            !notif.isRead ? "bg-emerald-50/60" : "bg-white/60"
+                          }`}
+                        >
+                          <div
+                            className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 ${
+                              notif.type === "order"
+                                ? "bg-blue-100 text-blue-700"
+                                : notif.type === "negotiation"
+                                ? "bg-amber-100 text-amber-700"
+                                : notif.type === "review"
+                                ? "bg-emerald-100 text-emerald-700"
+                                : "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {notif.type === "order" ? (
+                              <ShoppingBag className="w-4 h-4" />
+                            ) : notif.type === "negotiation" ? (
+                              <Handshake className="w-4 h-4" />
+                            ) : notif.type === "review" ? (
+                              <Star className="w-4 h-4" />
+                            ) : (
+                              <Sparkles className="w-4 h-4" />
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-[#1A261D] truncate">
+                                {notif.title}
+                              </span>
+                              {!notif.isRead && (
+                                <span className="w-2 h-2 rounded-full bg-emerald-600 flex-shrink-0" />
+                              )}
+                            </div>
+                            <p className="text-[11px] text-[#5C6B5F] leading-snug mt-0.5 line-clamp-2">
+                              {notif.message}
+                            </p>
+                            <span className="text-[10px] text-[#8B968D] mt-1 block">
+                              {new Date(notif.createdAt).toLocaleString("en-IN", {
+                                day: "numeric",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           {/* User Profile Pill & Dropdown */}
           <div className="dropdown dropdown-end">

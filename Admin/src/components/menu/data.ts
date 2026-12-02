@@ -98,6 +98,13 @@ export const getMenu = () => {
         },
         {
           isLink: true,
+          url: '/requests',
+          icon: ShoppingCartIcon,
+          label: 'Price Negotiations',
+          role: 'buyer',
+        },
+        {
+          isLink: true,
           url: '/buyer-analytics',
           icon: ChartBarIcon,
           label: t('menu.analytics'),

@@ -1,8 +1,9 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { toast } from "sonner";
 import { User, MapPin, MessageSquare, Phone, Mail, Upload, X } from "lucide-react";
 import { motion } from "framer-motion";
 import { useTranslation } from "../../hooks/useTranslation";
+import { useUserProfilePrefill } from "../../hooks/useUserProfilePrefill";
 import { v4 as uuidv4 } from 'uuid';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -17,6 +18,18 @@ const BuyerHelp = () => {
     email: '',
     productIssue: '',
   });
+
+  const userProfile = useUserProfilePrefill();
+  useEffect(() => {
+    if (!userProfile.loaded) return;
+    setFormData((prev) => ({
+      ...prev,
+      buyerName: prev.buyerName || userProfile.fullName,
+      address: prev.address || userProfile.addressSummary,
+      contactNo: prev.contactNo || userProfile.phone,
+      email: prev.email || userProfile.email,
+    }));
+  }, [userProfile.loaded, userProfile.fullName, userProfile.addressSummary, userProfile.phone, userProfile.email]);
   const [buyerPhoto, setBuyerPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -99,12 +112,12 @@ const BuyerHelp = () => {
       description: t('BuyerHelp.helpRequestSubmitted.description'),
     });
     
-    // Reset form
+    // Reset issue while keeping prefilled profile details
     setFormData({
-      buyerName: '',
-      address: '',
-      contactNo: '',
-      email: '',
+      buyerName: userProfile.fullName || '',
+      address: userProfile.addressSummary || '',
+      contactNo: userProfile.phone || '',
+      email: userProfile.email || '',
       productIssue: '',
     });
     setBuyerPhoto(null);

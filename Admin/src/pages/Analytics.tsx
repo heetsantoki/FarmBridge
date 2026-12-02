@@ -14,7 +14,7 @@ import {
   CartesianGrid
 } from 'recharts';
 import { useTranslation } from '../hooks/useTranslation';
-import { TrendingUp, Package, ShoppingCart, DollarSign, RefreshCw } from 'lucide-react';
+import { TrendingUp, Package, ShoppingCart, IndianRupee, RefreshCw } from 'lucide-react';
 import { toast } from 'react-toastify';
 
 const COLORS = ['#1E3F2D', '#2C5E43', '#4E8A66', '#7FB894', '#BCE3C7', '#E5A93B'];
@@ -96,7 +96,7 @@ const Analytics = () => {
         <div className="bg-white rounded-2xl p-5 border border-[#E8E4DA] shadow-soft-xs">
           <div className="flex justify-between items-center text-[#5C6B5F] text-xs font-semibold uppercase">
             <span>Total Realized Revenue</span>
-            <DollarSign className="w-4 h-4 text-[#7E5724]" />
+            <IndianRupee className="w-4 h-4 text-[#7E5724]" />
           </div>
           <div className="text-2xl sm:text-3xl font-bold text-[#1A261D] mt-3">
             ₹{(data?.totalSales || 0).toLocaleString('en-IN')}
