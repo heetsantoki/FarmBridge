@@ -315,7 +315,35 @@ const BuyerProfile = () => {
               <CardDescription>{t('profile.purchaseHistory.description')}</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="overflow-x-auto">
+              {/* Mobile Card View */}
+              <div className="md:hidden space-y-2.5">
+                {currentOrders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/60 space-y-1.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-gray-900">{order.id}</span>
+                      <Badge
+                        variant={order.status === "delivered" ? "default" : "secondary"}
+                        className={order.status === "delivered" ? "bg-green-100 text-green-800 hover:bg-green-200" : ""}
+                      >
+                        {t(`profile.purchaseHistory.statusValues.${order.status}`)}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between text-gray-700">
+                      <span className="font-semibold">{t(`profile.statistics.products.${order.product}`)}</span>
+                      <span>{order.quantity}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-gray-500">
+                      <span>{new Date(order.date).toLocaleDateString()}</span>
+                      <span className="font-bold text-gray-900">₹{order.amount.toLocaleString()}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -349,7 +377,7 @@ const BuyerProfile = () => {
                 </Table>
 
                 {/* Pagination Controls */}
-                <div className="flex items-center justify-end space-x- 2 py-4">
+                <div className="flex items-center justify-end space-x-2 py-4">
                   <Button
                     variant="outline"
                     size="sm"

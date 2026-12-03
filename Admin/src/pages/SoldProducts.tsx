@@ -192,7 +192,131 @@ const SoldProducts: React.FC = () => {
           </p>
         </div>
       ) : (
-        <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8E4DA] shadow-soft-sm overflow-hidden">
+        <>
+          {/* Mobile-First Card View */}
+          <div className="md:hidden space-y-3">
+            {filteredOrders.map((ord) => {
+              const buyerName = ord.buyer
+                ? `${ord.buyer.firstName || ""} ${ord.buyer.lastName || ""}`.trim() || "Verified Buyer"
+                : "Verified Buyer";
+
+              return (
+                <div
+                  key={ord._id}
+                  className="bg-white rounded-2xl border border-[#E8E4DA] shadow-soft-sm p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#1E3F2D] text-[#FAF8F3] font-bold flex items-center justify-center text-xs shrink-0">
+                        {buyerName.charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#1A261D] text-sm truncate">{buyerName}</div>
+                        <a
+                          href={`tel:${ord.deliveryAddress?.phone || ord.buyer?.phone || ""}`}
+                          className="text-xs text-[#5C6B5F] flex items-center gap-1"
+                        >
+                          <Phone className="w-3 h-3 text-[#1E3F2D]" />
+                          {ord.deliveryAddress?.phone || ord.buyer?.phone || "Direct via portal"}
+                        </a>
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border shrink-0 ${
+                        statusStyles[ord.status] || "bg-[#FAF8F3] text-[#5C6B5F] border-[#E8E4DA]"
+                      }`}
+                    >
+                      ● {ord.status}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 bg-[#FAF8F3] rounded-xl p-3 border border-[#E8E4DA]/70 text-xs">
+                    <div>
+                      <div className="text-[10px] uppercase font-semibold text-[#7F8B82]">Crop &amp; Qty</div>
+                      <div className="font-bold text-[#1A261D] mt-0.5">{ord.productName}</div>
+                      <div className="text-[#5C6B5F] font-mono text-[11px]">
+                        {ord.quantity} {ord.unit} • ₹{ord.pricePerUnit}/{ord.unit}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[10px] uppercase font-semibold text-[#7F8B82]">Amount</div>
+                      <div className="font-bold text-[#1E3F2D] text-sm mt-0.5">
+                        ₹{ord.totalAmount?.toLocaleString("en-IN")}
+                      </div>
+                      <div className="text-[11px] text-[#5C6B5F]">{ord.paymentStatus || ord.paymentMethod}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-1.5 text-xs text-[#5C6B5F]">
+                    <MapPin className="w-3.5 h-3.5 text-[#7F8B82] shrink-0 mt-0.5" />
+                    <span>
+                      {ord.deliveryAddress?.street ? `${ord.deliveryAddress.street}, ` : ""}
+                      <strong className="text-[#1A261D]">{ord.deliveryAddress?.city}</strong>, {ord.deliveryAddress?.state}
+                      {ord.deliveryAddress?.pincode ? ` (${ord.deliveryAddress.pincode})` : ""}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#E8E4DA]/70">
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceOrder(ord)}
+                      className="px-3 py-2 bg-[#EEF4EF] hover:bg-[#DFECE2] text-[#18392B] border border-[#CDE0D2] rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Bill
+                    </button>
+                    {ord.status === "Pending" && (
+                      <>
+                        <button
+                          onClick={() => handleUpdateStatus(ord._id, "Confirmed")}
+                          className="px-3.5 py-2 bg-[#1E3F2D] text-[#FAF8F3] rounded-xl text-xs font-semibold"
+                        >
+                          Accept Order
+                        </button>
+                        <button
+                          onClick={() => handleRejectOrder(ord._id)}
+                          className="px-3 py-2 bg-[#FBF1F1] text-[#842A2A] border border-[#EED7D7] rounded-xl text-xs font-semibold flex items-center gap-1"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          Reject
+                        </button>
+                      </>
+                    )}
+                    {ord.status === "Confirmed" && (
+                      <>
+                        <button
+                          onClick={() => setDispatchingOrder(ord)}
+                          className="px-3.5 py-2 bg-[#2E614B] text-[#FAF8F3] rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                        >
+                          <Truck className="w-3.5 h-3.5" />
+                          Dispatch Lot
+                        </button>
+                        <button
+                          onClick={() => handleRejectOrder(ord._id)}
+                          className="px-3 py-2 bg-[#FBF1F1] text-[#842A2A] border border-[#EED7D7] rounded-xl text-xs font-semibold flex items-center gap-1"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                    {ord.status === "Dispatched" && (
+                      <button
+                        onClick={() => setVerifyingOrder(ord)}
+                        className="px-3.5 py-2 bg-[#18392B] text-[#FAF8F3] rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                      >
+                        <CheckCircle className="w-3.5 h-3.5" />
+                        Verify OTP &amp; Deliver
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block bg-[#FFFFFF] rounded-2xl border border-[#E8E4DA] shadow-soft-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
@@ -355,6 +479,7 @@ const SoldProducts: React.FC = () => {
             </table>
           </div>
         </div>
+        </>
       )}
 
       <DispatchModal

@@ -173,8 +173,8 @@ const BuyerHelp = () => {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3, duration: 0.6 }}
         >
-          <form onSubmit={handleSubmit} className="p-8">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          <form onSubmit={handleSubmit} className="p-4 sm:p-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-8">
               {/* Buyer Photo Section */}
               <div className="col-span-full mb-4">
                 <label className="block text-sm font-medium text-neutral-700 mb-2">
@@ -314,7 +314,7 @@ const BuyerHelp = () => {
               </div>
               
               {/* Product Issue */}
-              <div className="col-span-2">
+              <div className="col-span-full">
                 <label htmlFor="productIssue" className="block text-sm font-medium text-neutral-700 mb-2">
                   {t('BuyerHelp.productIssue')} <span className="text-red-500">*</span>
                 </label>
