@@ -567,7 +567,7 @@ const completePasswordReset = async (req, res) => {
 const updateProfile = async (req, res) => {
     try {
         const userId = req.user.id;
-        const { firstName, lastName, phone, country, state, documentNo } = req.body;
+        const { firstName, lastName, phone, country, state, upiId, documentNo } = req.body;
 
         const user = await User.findById(userId);
         if (!user) return res.status(404).json({ message: "User not found" });
@@ -577,6 +577,7 @@ const updateProfile = async (req, res) => {
         if (phone) user.phone = phone;
         if (country) user.country = country;
         if (state) user.state = state;
+        if (upiId !== undefined) user.upiId = upiId.trim();
         if (documentNo) user.documentNo = documentNo;
 
         if (req.files?.profilePhoto?.[0]?.filename) {

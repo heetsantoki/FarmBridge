@@ -1,9 +1,17 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import { Loader2, UserCircle, Mail, Phone, Globe2, ShieldCheck, Edit3, X, Save, Upload, Trash2, AlertTriangle } from "lucide-react";
+import { Loader2, UserCircle, Mail, Phone, Globe2, ShieldCheck, Edit3, X, Save, Upload, Trash2, AlertTriangle, CreditCard, PlusCircle } from "lucide-react";
 import { useRecoilValue } from "recoil";
 import tokenAtom from "../hooks/tokenAtom";
 import { toast } from "react-toastify";
+
+interface SavedCard {
+  tokenId: string;
+  brand: string;
+  last4: string;
+  expiry?: string;
+  holderName?: string;
+}
 
 interface User {
   profilePhoto?: string;
@@ -15,6 +23,8 @@ interface User {
   phone: string;
   country: string;
   state: string;
+  upiId?: string;
+  savedCards?: SavedCard[];
   documentNo: string;
 }
 
@@ -23,6 +33,9 @@ const Profile: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [showAddCard, setShowAddCard] = useState<boolean>(false);
+  const [newCard, setNewCard] = useState({ cardNumber: "", expiry: "", holderName: "" });
+  const [savingCard, setSavingCard] = useState<boolean>(false);
   const [showDeleteModal, setShowDeleteModal] = useState<boolean>(false);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
@@ -32,6 +45,7 @@ const Profile: React.FC = () => {
     phone: "",
     country: "",
     state: "",
+    upiId: "",
     documentNo: "",
   });
   const [profilePhotoFile, setProfilePhotoFile] = useState<File | null>(null);
@@ -58,6 +72,7 @@ const Profile: React.FC = () => {
         phone: fetchedUser.phone || "",
         country: fetchedUser.country || "",
         state: fetchedUser.state || "",
+        upiId: fetchedUser.upiId || "",
         documentNo: fetchedUser.documentNo || "",
       });
     } catch (error) {
@@ -81,6 +96,7 @@ const Profile: React.FC = () => {
     data.append("phone", formData.phone);
     data.append("country", formData.country);
     data.append("state", formData.state);
+    data.append("upiId", formData.upiId);
     data.append("documentNo", formData.documentNo);
 
     if (profilePhotoFile) data.append("profilePhoto", profilePhotoFile);
@@ -230,14 +246,26 @@ const Profile: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold uppercase text-[#5C6B5F] mb-1">Gov Document / ID Number</label>
-                <input
-                  type="text"
-                  value={formData.documentNo}
-                  onChange={(e) => setFormData({ ...formData, documentNo: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-[#E8E4DA] rounded-xl text-sm outline-none focus:border-[#1E3F2D]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-[#5C6B5F] mb-1">Gov Document / ID Number</label>
+                  <input
+                    type="text"
+                    value={formData.documentNo}
+                    onChange={(e) => setFormData({ ...formData, documentNo: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-[#E8E4DA] rounded-xl text-sm outline-none focus:border-[#1E3F2D]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase text-[#5C6B5F] mb-1">UPI ID (for Dynamic QR Payments)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 9876543210@ybl or name@okaxis"
+                    value={formData.upiId}
+                    onChange={(e) => setFormData({ ...formData, upiId: e.target.value })}
+                    className="w-full px-3 py-2 bg-white border border-[#E8E4DA] rounded-xl text-sm outline-none focus:border-[#1E3F2D]"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
@@ -288,6 +316,7 @@ const Profile: React.FC = () => {
                 <div className="space-y-2 text-xs text-[#5C6B5F]">
                   <p><strong className="text-[#1A261D]">Email:</strong> {user.email}</p>
                   <p><strong className="text-[#1A261D]">Phone:</strong> {user.phone || "Not provided"}</p>
+                  <p><strong className="text-[#1A261D]">UPI ID:</strong> {(user as any).upiId || "Not set (uses FarmBridge Escrow)"}</p>
                 </div>
               </div>
 
@@ -299,6 +328,131 @@ const Profile: React.FC = () => {
                   <p><strong className="text-[#1A261D]">Region / State:</strong> {user.state || "India"}</p>
                   <p><strong className="text-[#1A261D]">Country:</strong> {user.country || "India"}</p>
                 </div>
+              </div>
+
+              <div className="md:col-span-2 bg-[#FAF8F3] rounded-2xl p-5 border border-[#E8E4DA] shadow-soft-xs">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h2 className="text-sm font-bold text-[#1A261D] flex items-center gap-2">
+                    <CreditCard className="text-[#1E3F2D]" size={16} /> Saved Payment Cards (Tokenized)
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddCard((p) => !p)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-[#E8E4DA] hover:border-[#1E3F2D] text-xs font-bold text-[#1E3F2D] transition-colors"
+                  >
+                    <PlusCircle size={13} />
+                    {showAddCard ? "Cancel" : "Add Card"}
+                  </button>
+                </div>
+
+                {showAddCard && (
+                  <div className="mb-4 p-4 rounded-xl bg-white border border-[#E8E4DA] grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input
+                      type="text"
+                      maxLength={19}
+                      placeholder="Card Number (16 digits)"
+                      value={newCard.cardNumber}
+                      onChange={(e) => {
+                        const d = e.target.value.replace(/\D/g, "").slice(0, 16);
+                        setNewCard({ ...newCard, cardNumber: d.replace(/(.{4})/g, "$1 ").trim() });
+                      }}
+                      className="px-3 py-2 bg-[#FAF8F3] border border-[#E8E4DA] rounded-xl text-xs font-mono outline-none focus:border-[#1E3F2D]"
+                    />
+                    <input
+                      type="text"
+                      maxLength={5}
+                      placeholder="Expiry (MM/YY)"
+                      value={newCard.expiry}
+                      onChange={(e) => {
+                        let v = e.target.value.replace(/\D/g, "").slice(0, 4);
+                        if (v.length >= 3) v = `${v.slice(0, 2)}/${v.slice(2)}`;
+                        setNewCard({ ...newCard, expiry: v });
+                      }}
+                      className="px-3 py-2 bg-[#FAF8F3] border border-[#E8E4DA] rounded-xl text-xs font-mono outline-none focus:border-[#1E3F2D]"
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Cardholder Name"
+                        value={newCard.holderName}
+                        onChange={(e) => setNewCard({ ...newCard, holderName: e.target.value })}
+                        className="flex-1 px-3 py-2 bg-[#FAF8F3] border border-[#E8E4DA] rounded-xl text-xs outline-none focus:border-[#1E3F2D] min-w-0"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingCard}
+                        onClick={async () => {
+                          if (newCard.cardNumber.replace(/\D/g, "").length < 12) {
+                            toast.error("Enter a valid card number");
+                            return;
+                          }
+                          setSavingCard(true);
+                          try {
+                            const res = await axios.post(
+                              "http://localhost:5000/api/user/saved-cards",
+                              newCard,
+                              { headers: { Authorization: `Bearer ${token}` } }
+                            );
+                            setUser((prev) => (prev ? { ...prev, savedCards: res.data.savedCards } : prev));
+                            setNewCard({ cardNumber: "", expiry: "", holderName: "" });
+                            setShowAddCard(false);
+                            toast.success("Card tokenized & saved (only last 4 digits stored)");
+                          } catch (err: any) {
+                            toast.error(err.response?.data?.message || "Failed to save card");
+                          } finally {
+                            setSavingCard(false);
+                          }
+                        }}
+                        className="px-3 py-2 bg-[#1E3F2D] text-white rounded-xl text-xs font-bold disabled:opacity-50"
+                      >
+                        {savingCard ? "..." : "Save"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(!user.savedCards || user.savedCards.length === 0) ? (
+                  <p className="text-xs text-[#5C6B5F]">
+                    No saved cards yet. Add a card or save during checkout — only a secure token &amp; last 4 digits (•••• 4242) are stored for 1-click pay &amp; instant refunds.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {user.savedCards.map((c) => (
+                      <div
+                        key={c.tokenId}
+                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white border border-[#E8E4DA] text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-[#1A261D]">
+                            {c.brand} •••• {c.last4}
+                          </div>
+                          <div className="text-[11px] text-[#5C6B5F]">
+                            {c.holderName || "Cardholder"} {c.expiry ? `• Exp ${c.expiry}` : ""}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await axios.delete(
+                                `http://localhost:5000/api/user/saved-cards/${c.tokenId}`,
+                                { headers: { Authorization: `Bearer ${token}` } }
+                              );
+                              setUser((prev) => (prev ? { ...prev, savedCards: res.data.savedCards } : prev));
+                              toast.success("Saved card removed");
+                            } catch {
+                              toast.error("Failed to remove card");
+                            }
+                          }}
+                          className="p-1.5 text-[#7F8B82] hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
+                          title="Remove Card"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="md:col-span-2 bg-[#FAF8F3] rounded-2xl p-5 border border-[#E8E4DA] shadow-soft-xs">

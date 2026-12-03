@@ -11,6 +11,16 @@ const userSchema = new mongoose.Schema({
     username: { type: String, unique: true },
     country: String,
     state: String,
+    upiId: { type: String, default: '' },
+    savedCards: [
+        {
+            tokenId: { type: String, required: true },
+            brand: { type: String, default: 'Card' },
+            last4: { type: String, required: true },
+            expiry: { type: String, default: '' },
+            holderName: { type: String, default: '' },
+        },
+    ],
     documentNo: String,
     proofDocument: String,
     profilePhoto: String,

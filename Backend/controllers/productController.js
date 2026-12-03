@@ -67,7 +67,7 @@ const getProducts = async (req, res) => {
     const filter = farmerId ? { farmerId } : {};
     const products = await Product.find(filter).sort({ createdAt: -1 }).populate({
       path: 'farmerId',
-      select: 'firstName lastName phone state', // Select the user fields you want
+      select: 'firstName lastName phone state upiId', // Select the user fields you want
     });
     
 
@@ -81,6 +81,7 @@ const getProducts = async (req, res) => {
           lastName: productObject.farmerId.lastName,
           phone: productObject.farmerId.phone,
           state: productObject.farmerId.state,
+          upiId: productObject.farmerId.upiId || '',
         };
         delete productObject.farmerId; // Remove the original farmerId field
       }

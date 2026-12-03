@@ -20,6 +20,12 @@ import { useRecoilValue } from 'recoil';
 import tokenAtom from '../hooks/tokenAtom';
 import { useUserProfilePrefill } from '../hooks/useUserProfilePrefill';
 import { useLocationContext } from '../contexts/LocationContext';
+import {
+  PaymentPlanSelector,
+  PaymentPlanType,
+  getPlanBreakdown,
+} from '../components/UpiPaymentModal';
+import { openRazorpayCheckout } from '../utils/razorpayCheckout';
 
 interface HistoryEntry {
   senderRole: 'buyer' | 'farmer';
@@ -86,6 +92,7 @@ const Requests: React.FC = () => {
     phone: '',
   });
   const [converting, setConverting] = useState(false);
+  const [paymentPlan, setPaymentPlan] = useState<PaymentPlanType>('FULL_ONLINE');
 
   const userProfile = useUserProfilePrefill();
   const { locationConfig } = useLocationContext();
@@ -165,11 +172,71 @@ const Requests: React.FC = () => {
       return;
     }
 
+    const total = (checkoutItem.finalAgreedPrice || checkoutItem.proposedPrice) * checkoutItem.quantity;
+    const activePlan: PaymentPlanType =
+      paymentPlan === 'FULL_COD' && total > 2000 ? 'COD_20_ADVANCE' : paymentPlan;
+    const breakdown = getPlanBreakdown(total, activePlan);
+
+    if (activePlan !== 'FULL_COD' && breakdown.payNow > 0) {
+      setConverting(true);
+      try {
+        const rzpResult = await openRazorpayCheckout({
+          amountINR: breakdown.payNow,
+          description: `${breakdown.label} • ${checkoutItem.productName} (${checkoutItem.quantity} ${checkoutItem.unit})`,
+          prefill: {
+            name: userProfile.fullName,
+            email: userProfile.email,
+            contact: deliveryAddress.phone || userProfile.phone,
+          },
+          notes: {
+            negotiationId: checkoutItem._id,
+            paymentPlan: activePlan,
+          },
+        });
+        await submitNegotiatedOrder(
+          activePlan,
+          rzpResult.razorpay_payment_id,
+          rzpResult.paymentInstrument,
+          rzpResult.razorpay_order_id,
+          rzpResult.razorpay_payment_id
+        );
+      } catch (err: any) {
+        if (err?.message !== 'PAYMENT_CANCELLED') {
+          toast.error(err?.response?.data?.message || err?.message || 'Razorpay payment failed');
+        } else {
+          toast.info('Payment cancelled');
+        }
+        setConverting(false);
+      }
+      return;
+    }
+
+    await submitNegotiatedOrder(activePlan, '', 'Cash on Delivery');
+  };
+
+  const submitNegotiatedOrder = async (
+    activePlan: PaymentPlanType,
+    transactionRef: string,
+    paymentInstrument?: string,
+    razorpayOrderId?: string,
+    razorpayPaymentId?: string
+  ) => {
+    if (!checkoutItem) return;
     setConverting(true);
     try {
+      const total = (checkoutItem.finalAgreedPrice || checkoutItem.proposedPrice) * checkoutItem.quantity;
+      const breakdown = getPlanBreakdown(total, activePlan);
       await axios.post(
         `http://localhost:5000/api/negotiations/${checkoutItem._id}/convert-to-order`,
-        { deliveryAddress, paymentMethod: 'Cash on Delivery' },
+        {
+          deliveryAddress,
+          paymentPlan: activePlan,
+          paymentMethod: breakdown.label,
+          transactionRef,
+          razorpayOrderId: razorpayOrderId || '',
+          razorpayPaymentId: razorpayPaymentId || '',
+          paymentInstrument: paymentInstrument || breakdown.label,
+        },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       toast.success('Order confirmed at negotiated price!');
@@ -243,11 +310,10 @@ const Requests: React.FC = () => {
           <button
             key={st}
             onClick={() => setStatusFilter(st)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-              statusFilter === st
+            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${statusFilter === st
                 ? 'bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-sm'
                 : 'bg-[#FAF8F3] text-[#5C6B5F] hover:text-[#1A261D] hover:bg-[#F2EDE2] border border-[#E8E4DA]'
-            }`}
+              }`}
           >
             {st === 'all'
               ? `All (${negotiations.length})`
@@ -288,8 +354,8 @@ const Requests: React.FC = () => {
             const otherName = otherParty
               ? `${otherParty.firstName || ''} ${otherParty.lastName || ''}`.trim() || (isBuyer ? 'Farmer' : 'Buyer')
               : isBuyer
-              ? 'Verified Farmer'
-              : 'Verified Buyer';
+                ? 'Verified Farmer'
+                : 'Verified Buyer';
 
             const imgUrl = neg.productImage
               ? `http://localhost:5000${neg.productImage}`
@@ -364,8 +430,8 @@ const Requests: React.FC = () => {
                         {neg.status === 'Accepted' || neg.status === 'Ordered'
                           ? 'Agreed Rate'
                           : neg.counterPrice
-                          ? 'Latest Counter'
-                          : 'Offered Rate'}
+                            ? 'Latest Counter'
+                            : 'Offered Rate'}
                       </span>
                       <span className="text-base font-extrabold text-[#18392B]">
                         ₹{activeRate}/{neg.unit}
@@ -590,12 +656,23 @@ const Requests: React.FC = () => {
                 />
               </div>
 
+              <div className="pt-1">
+                <label className="block text-xs font-semibold uppercase text-[#5C6B5F] mb-1.5">
+                  Payment Plan
+                </label>
+                <PaymentPlanSelector
+                  totalAmount={(checkoutItem.finalAgreedPrice || checkoutItem.proposedPrice) * checkoutItem.quantity}
+                  selectedPlan={paymentPlan}
+                  onChange={setPaymentPlan}
+                />
+              </div>
+
               <button
                 type="submit"
                 disabled={converting}
                 className="w-full py-3 bg-[#1E3F2D] hover:bg-[#152F21] text-white rounded-xl text-xs font-bold mt-2 disabled:opacity-50"
               >
-                {converting ? 'Placing Order...' : 'Confirm Cash on Delivery Order'}
+                {converting ? 'Placing Order...' : 'Proceed to Confirm Order'}
               </button>
             </form>
           </div>

@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { ArrowLeft, Package, UploadCloud, Trash2, Sparkles } from 'lucide-react';
+import { ArrowLeft, Package, UploadCloud, Trash2, Sparkles, Wallet } from 'lucide-react';
 import { useRecoilValue } from 'recoil';
 import tokenAtom from '../hooks/tokenAtom';
 import { ApmcPriceSuggestionBox } from '../components/ApmcPriceSuggestionBox';
@@ -28,6 +28,44 @@ const AddProduct: React.FC = () => {
   const [selectedImages, setSelectedImages] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [farmerUpiId, setFarmerUpiId] = useState<string>('');
+  const [hasSavedUpi, setHasSavedUpi] = useState<boolean>(true);
+  const [savingUpi, setSavingUpi] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!token) return;
+    axios
+      .get('http://localhost:5000/api/user/profile', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      .then((res) => {
+        const upi = res.data?.user?.upiId || '';
+        setFarmerUpiId(upi);
+        setHasSavedUpi(Boolean(upi && upi.includes('@')));
+      })
+      .catch(() => { });
+  }, [token]);
+
+  const handleSaveUpiQuick = async () => {
+    if (!farmerUpiId.trim() || !farmerUpiId.includes('@')) {
+      toast.error('Please enter a valid UPI ID (e.g. 9876543210@ybl)');
+      return;
+    }
+    setSavingUpi(true);
+    try {
+      const fd = new FormData();
+      fd.append('upiId', farmerUpiId.trim());
+      await axios.put('http://localhost:5000/api/user/profile', fd, {
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'multipart/form-data' },
+      });
+      setHasSavedUpi(true);
+      toast.success('Payout UPI ID saved! Buyers will now see your Dynamic UPI QR.');
+    } catch {
+      toast.error('Failed to save UPI ID');
+    } finally {
+      setSavingUpi(false);
+    }
+  };
 
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
@@ -122,6 +160,38 @@ const AddProduct: React.FC = () => {
           View Active Listings
         </Link>
       </div>
+
+      {/* Farmer Payout UPI Quick Prompt if not set yet */}
+      {!hasSavedUpi && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Wallet className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5" />
+            <div className="text-xs">
+              <p className="font-bold text-amber-950">Add Your Payout UPI ID (Recommended)</p>
+              <p className="text-amber-800">
+                Buyers will automatically see a Dynamic UPI QR linked to your UPI ID when ordering your crops. You can edit it anytime in Profile.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <input
+              type="text"
+              placeholder="e.g. 9876543210@ybl"
+              value={farmerUpiId}
+              onChange={(e) => setFarmerUpiId(e.target.value)}
+              className="px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs font-mono text-[#1A261D] outline-none focus:border-[#1E3F2D]"
+            />
+            <button
+              type="button"
+              disabled={savingUpi}
+              onClick={handleSaveUpiQuick}
+              className="px-3.5 py-2 bg-[#1E3F2D] hover:bg-[#152F21] text-white rounded-xl text-xs font-bold disabled:opacity-50"
+            >
+              {savingUpi ? 'Saving...' : 'Save UPI'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Form Container */}
       <div className="bg-[#FFFFFF] rounded-2xl border border-[#E8E4DA] shadow-soft-sm p-6 md:p-8">

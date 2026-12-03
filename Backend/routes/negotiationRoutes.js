@@ -7,6 +7,7 @@ const Order = require('../models/Order');
 const User = require('../models/User');
 const { createNotification } = require('../utils/notify');
 const { deductStockAndNotify } = require('../utils/stockHelper');
+const { computePaymentBreakdown } = require('../utils/paymentHelper');
 
 router.use(verifyToken);
 
@@ -220,7 +221,15 @@ router.put('/:id/respond', async (req, res) => {
 // POST /api/negotiations/:id/convert-to-order - Buyer converts an Accepted negotiation into a live Order
 router.post('/:id/convert-to-order', async (req, res) => {
   try {
-    const { deliveryAddress, paymentMethod } = req.body;
+    const {
+      deliveryAddress,
+      paymentMethod,
+      paymentPlan,
+      transactionRef,
+      razorpayOrderId,
+      razorpayPaymentId,
+      paymentInstrument,
+    } = req.body;
     const buyerId = req.user.id;
 
     const negotiation = await Negotiation.findById(req.params.id);
@@ -241,6 +250,8 @@ router.post('/:id/convert-to-order', async (req, res) => {
     // Validate & deduct available stock (notifies farmer if Low Stock or Out of Stock)
     await deductStockAndNotify(negotiation.product, negotiation.quantity);
 
+    const pay = computePaymentBreakdown(totalAmount, paymentPlan, paymentMethod);
+
     const order = new Order({
       buyer: buyerId,
       farmer: negotiation.farmer,
@@ -258,7 +269,15 @@ router.post('/:id/convert-to-order', async (req, res) => {
         pincode: deliveryAddress.pincode || '',
         phone: deliveryAddress.phone,
       },
-      paymentMethod: paymentMethod || 'Cash on Delivery',
+      paymentMethod: pay.paymentMethod,
+      paymentPlan: pay.paymentPlan,
+      paymentStatus: pay.paymentStatus,
+      paidAmount: pay.paidAmount,
+      dueAmount: pay.dueAmount,
+      transactionRef: transactionRef || razorpayPaymentId || '',
+      razorpayOrderId: razorpayOrderId || '',
+      razorpayPaymentId: razorpayPaymentId || '',
+      paymentInstrument: paymentInstrument || pay.paymentMethod,
       notes: `Negotiated Order (Agreed at ₹${agreedPrice}/${negotiation.unit} vs original ₹${negotiation.originalPrice})`,
       status: 'Confirmed',
     });

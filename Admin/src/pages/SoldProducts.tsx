@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { toast } from "react-toastify";
-import { ShoppingCart, CheckCircle, Truck, Phone, MapPin, RefreshCw, ArrowLeft, CheckCircle2, XCircle } from "lucide-react";
+import { ShoppingCart, CheckCircle, Truck, Phone, MapPin, RefreshCw, ArrowLeft, CheckCircle2, XCircle, FileText } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { DispatchModal, DeliveryOtpModal } from "../components/DispatchModals";
+import { InvoiceModal } from "../components/InvoiceModal";
 
 interface Order {
   _id: string;
@@ -14,6 +16,8 @@ interface Order {
   status: "Pending" | "Confirmed" | "Dispatched" | "Delivered" | "Cancelled";
   paymentMethod: string;
   paymentStatus: string;
+  paidAmount?: number;
+  dueAmount?: number;
   createdAt: string;
   buyer?: {
     firstName: string;
@@ -37,6 +41,9 @@ const SoldProducts: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [dispatchingOrder, setDispatchingOrder] = useState<Order | null>(null);
+  const [verifyingOrder, setVerifyingOrder] = useState<Order | null>(null);
+  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
 
   const token = localStorage.getItem("token");
 
@@ -155,17 +162,16 @@ const SoldProducts: React.FC = () => {
           <button
             key={st}
             onClick={() => setFilterStatus(st)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-              filterStatus === st
+            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${filterStatus === st
                 ? "bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-xs"
                 : "bg-[#FAF8F3] text-[#5C6B5F] hover:text-[#1A261D] hover:bg-[#F2EDE2] border border-[#E8E4DA]"
-            }`}
+              }`}
           >
             {st === "all"
               ? `All Orders (${orders.length})`
               : st === "Cancelled"
-              ? `Rejected (${orders.filter((o) => o.status === "Cancelled").length})`
-              : `${st} (${orders.filter((o) => o.status === st).length})`}
+                ? `Rejected (${orders.filter((o) => o.status === "Cancelled").length})`
+                : `${st} (${orders.filter((o) => o.status === st).length})`}
           </button>
         ))}
       </div>
@@ -236,9 +242,21 @@ const SoldProducts: React.FC = () => {
                         <div className="font-bold text-[#18392B] text-base">
                           ₹{ord.totalAmount?.toLocaleString("en-IN")}
                         </div>
-                        <span className="text-[10px] font-medium text-[#7F8B82] bg-[#FAF8F3] px-2 py-0.5 rounded-md border border-[#E8E4DA]">
-                          {ord.paymentMethod}
-                        </span>
+                        <div className="flex flex-col gap-0.5 mt-0.5">
+                          <span className="text-[10px] font-medium text-[#7F8B82] bg-[#FAF8F3] px-2 py-0.5 rounded-md border border-[#E8E4DA] w-fit">
+                            {ord.paymentMethod} • {ord.paymentStatus || "Pending"}
+                          </span>
+                          {(ord.paidAmount || 0) > 0 && (
+                            <span className="text-[10px] font-bold text-emerald-700">
+                              Advance Paid: ₹{ord.paidAmount?.toLocaleString("en-IN")}
+                            </span>
+                          )}
+                          {(ord.dueAmount || 0) > 0 && (
+                            <span className="text-[10px] font-bold text-amber-700">
+                              Due on Delivery: ₹{ord.dueAmount?.toLocaleString("en-IN")}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-4 px-6">
@@ -254,9 +272,8 @@ const SoldProducts: React.FC = () => {
 
                       <td className="py-4 px-6">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${
-                            statusStyles[ord.status] || "bg-[#FAF8F3] text-[#5C6B5F] border-[#E8E4DA]"
-                          }`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${statusStyles[ord.status] || "bg-[#FAF8F3] text-[#5C6B5F] border-[#E8E4DA]"
+                            }`}
                         >
                           ● {ord.status}
                         </span>
@@ -264,6 +281,15 @@ const SoldProducts: React.FC = () => {
 
                       <td className="py-4 px-6 text-right">
                         <div className="flex justify-end gap-2 items-center">
+                          <button
+                            type="button"
+                            onClick={() => setInvoiceOrder(ord)}
+                            className="px-3 py-2 bg-[#EEF4EF] hover:bg-[#DFECE2] text-[#18392B] border border-[#CDE0D2] rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5"
+                            title="View / Print Bill"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            Bill
+                          </button>
                           {ord.status === "Pending" && (
                             <>
                               <button
@@ -285,7 +311,7 @@ const SoldProducts: React.FC = () => {
                           {ord.status === "Confirmed" && (
                             <>
                               <button
-                                onClick={() => handleUpdateStatus(ord._id, "Dispatched")}
+                                onClick={() => setDispatchingOrder(ord)}
                                 className="px-3.5 py-2 bg-[#2E614B] hover:bg-[#1E3F2D] text-[#FAF8F3] rounded-xl text-xs font-semibold transition-all shadow-soft-xs flex items-center gap-1.5"
                               >
                                 <Truck className="w-3.5 h-3.5" />
@@ -303,11 +329,11 @@ const SoldProducts: React.FC = () => {
                           )}
                           {ord.status === "Dispatched" && (
                             <button
-                              onClick={() => handleUpdateStatus(ord._id, "Delivered")}
+                              onClick={() => setVerifyingOrder(ord)}
                               className="px-3.5 py-2 bg-[#18392B] hover:bg-[#11271D] text-[#FAF8F3] rounded-xl text-xs font-semibold transition-all shadow-soft-xs flex items-center gap-1.5"
                             >
                               <CheckCircle className="w-3.5 h-3.5" />
-                              Confirm Delivery
+                              Verify OTP &amp; Deliver
                             </button>
                           )}
                           {ord.status === "Delivered" && (
@@ -330,6 +356,26 @@ const SoldProducts: React.FC = () => {
           </div>
         </div>
       )}
+
+      <DispatchModal
+        order={dispatchingOrder}
+        onClose={() => setDispatchingOrder(null)}
+        onDispatched={(updated) =>
+          setOrders((prev) => prev.map((o) => (o._id === updated._id ? { ...o, ...updated } : o)))
+        }
+      />
+      <DeliveryOtpModal
+        order={verifyingOrder}
+        onClose={() => setVerifyingOrder(null)}
+        onDelivered={(updated) =>
+          setOrders((prev) => prev.map((o) => (o._id === updated._id ? { ...o, ...updated } : o)))
+        }
+      />
+      <InvoiceModal
+        order={invoiceOrder}
+        onClose={() => setInvoiceOrder(null)}
+        viewerRole="farmer"
+      />
     </div>
   );
 };

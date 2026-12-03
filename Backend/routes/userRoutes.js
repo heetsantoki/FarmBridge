@@ -58,6 +58,59 @@ router.get('/profile', verifyToken, async (req, res) => {
 });
 
 router.put('/profile', verifyToken, upload.fields([{ name: 'proofDocument' }, { name: 'profilePhoto' }]), updateProfile);
+
+// Tokenized Saved Cards (stores ONLY brand, last4, expiry, holderName & tokenId — never full card/CVV)
+router.post('/saved-cards', verifyToken, async (req, res) => {
+  try {
+    const { cardNumber, expiry, holderName } = req.body;
+    const digits = (cardNumber || '').replace(/\D/g, '');
+    if (digits.length < 12) {
+      return res.status(400).json({ message: 'Valid card number is required' });
+    }
+    const last4 = digits.slice(-4);
+    const brand = digits.startsWith('4')
+      ? 'Visa'
+      : digits.startsWith('5')
+      ? 'Mastercard'
+      : digits.startsWith('6')
+      ? 'RuPay'
+      : 'Card';
+
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    const tokenId = `tok_fb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const cardEntry = {
+      tokenId,
+      brand,
+      last4,
+      expiry: (expiry || '').trim(),
+      holderName: (holderName || `${user.firstName || ''} ${user.lastName || ''}`).trim(),
+    };
+
+    user.savedCards = [cardEntry, ...(user.savedCards || []).filter((c) => c.last4 !== last4)].slice(0, 5);
+    await user.save();
+
+    res.status(201).json({ message: 'Card tokenized & saved securely', card: cardEntry, savedCards: user.savedCards });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Failed to save card' });
+  }
+});
+
+router.delete('/saved-cards/:tokenId', verifyToken, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+
+    user.savedCards = (user.savedCards || []).filter((c) => c.tokenId !== req.params.tokenId);
+    await user.save();
+
+    res.status(200).json({ message: 'Saved card removed', savedCards: user.savedCards });
+  } catch (err) {
+    res.status(500).json({ message: err.message || 'Failed to remove card' });
+  }
+});
+
 router.delete('/account', verifyToken, deleteAccount);
 router.get('/all', verifyToken, getAllUsers);
 

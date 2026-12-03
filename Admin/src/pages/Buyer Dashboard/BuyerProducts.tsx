@@ -22,6 +22,12 @@ import MandiTicker from "../../components/MandiTicker";
 import { useTranslation } from "../../hooks/useTranslation";
 import { useUserProfilePrefill } from "../../hooks/useUserProfilePrefill";
 import { useLocationContext } from "../../contexts/LocationContext";
+import {
+  PaymentPlanSelector,
+  PaymentPlanType,
+  getPlanBreakdown,
+} from "../../components/UpiPaymentModal";
+import { openRazorpayCheckout } from "../../utils/razorpayCheckout";
 
 // Custom styles for slick slider
 const sliderStyles = `
@@ -83,6 +89,7 @@ interface Product {
   qualityCertificateNo?: string;
   farmerId: FarmerId;
   farmerName?: string;
+  farmerUpiId?: string;
   contact?: string;
   location?: string;
   averageRating?: number;
@@ -320,7 +327,7 @@ const BuyerProducts: React.FC = () => {
       phone: prev.phone || userProfile.phone || "",
     }));
   }, [userProfile.loaded, userProfile.state, userProfile.phone, locationConfig.district, locationConfig.state]);
-  const [paymentMethod, setPaymentMethod] = useState("Cash on Delivery");
+  const [paymentPlan, setPaymentPlan] = useState<PaymentPlanType>("FULL_ONLINE");
   const [isOrdering, setIsOrdering] = useState(false);
 
   // Price Negotiation modal & Reviews state
@@ -432,10 +439,62 @@ const BuyerProducts: React.FC = () => {
       return;
     }
 
+    const pricePerUnit = selectedProduct.priceRange?.min || 0;
+    const totalAmount = orderQuantity * pricePerUnit;
+    const activePlan: PaymentPlanType =
+      paymentPlan === "FULL_COD" && totalAmount > 2000 ? "COD_20_ADVANCE" : paymentPlan;
+    const breakdown = getPlanBreakdown(totalAmount, activePlan);
+
+    if (activePlan !== "FULL_COD" && breakdown.payNow > 0) {
+      setIsOrdering(true);
+      try {
+        const rzpResult = await openRazorpayCheckout({
+          amountINR: breakdown.payNow,
+          description: `${breakdown.label} • ${selectedProduct.name} (${orderQuantity} ${selectedProduct.unit})`,
+          prefill: {
+            name: userProfile.fullName,
+            email: userProfile.email,
+            contact: deliveryAddress.phone || userProfile.phone,
+          },
+          notes: {
+            productId: selectedProduct._id,
+            paymentPlan: activePlan,
+          },
+        });
+        await submitOrder(
+          activePlan,
+          rzpResult.razorpay_payment_id,
+          rzpResult.paymentInstrument,
+          rzpResult.razorpay_order_id,
+          rzpResult.razorpay_payment_id
+        );
+      } catch (err: any) {
+        if (err?.message !== "PAYMENT_CANCELLED") {
+          toast.error(err?.response?.data?.message || err?.message || "Razorpay payment failed");
+        } else {
+          toast.info("Payment cancelled");
+        }
+        setIsOrdering(false);
+      }
+      return;
+    }
+
+    await submitOrder(activePlan, "", "Cash on Delivery");
+  };
+
+  const submitOrder = async (
+    activePlan: PaymentPlanType,
+    transactionRef: string,
+    paymentInstrument?: string,
+    razorpayOrderId?: string,
+    razorpayPaymentId?: string
+  ) => {
+    if (!selectedProduct) return;
     setIsOrdering(true);
     try {
       const pricePerUnit = selectedProduct.priceRange?.min || 0;
       const totalAmount = orderQuantity * pricePerUnit;
+      const breakdown = getPlanBreakdown(totalAmount, activePlan);
 
       const payload = {
         productId: selectedProduct._id,
@@ -444,7 +503,12 @@ const BuyerProducts: React.FC = () => {
         pricePerUnit,
         totalAmount,
         deliveryAddress,
-        paymentMethod,
+        paymentPlan: activePlan,
+        paymentMethod: breakdown.label,
+        transactionRef,
+        razorpayOrderId: razorpayOrderId || "",
+        razorpayPaymentId: razorpayPaymentId || "",
+        paymentInstrument: paymentInstrument || breakdown.label,
       };
 
       await axios.post("http://localhost:5000/api/orders/create", payload, {
@@ -452,8 +516,8 @@ const BuyerProducts: React.FC = () => {
       });
 
       toast.success(
-        `Order placed successfully! Total: ₹${totalAmount.toLocaleString("en-IN")}. Farmer has been notified.`,
-        { autoClose: 4000 }
+        `Order placed! ${breakdown.payNow > 0 ? `Paid ₹${breakdown.payNow.toLocaleString("en-IN")} via Razorpay` : "Cash on Delivery"}${breakdown.dueOnDelivery > 0 ? ` • Due on delivery: ₹${breakdown.dueOnDelivery.toLocaleString("en-IN")}` : ""}`,
+        { autoClose: 4500 }
       );
       setShowOrderModal(false);
       // Reset street/pincode while keeping profile city, state & phone prefilled
@@ -483,9 +547,12 @@ const BuyerProducts: React.FC = () => {
         ...p,
         farmerName: p.farmerId
           ? `${p.farmerId.firstName || ""} ${p.farmerId.lastName || ""}`.trim() || "Verified Farmer"
-          : "Verified Farmer",
-        contact: p.farmerId?.phone || "Via FarmBridge",
-        location: p.farmerId?.state || "India",
+          : p.farmer
+            ? `${p.farmer.firstName || ""} ${p.farmer.lastName || ""}`.trim() || "Verified Farmer"
+            : "Verified Farmer",
+        farmerUpiId: p.farmer?.upiId || p.farmerId?.upiId || "",
+        contact: p.farmer?.phone || p.farmerId?.phone || "Via FarmBridge",
+        location: p.farmer?.state || p.farmerId?.state || "India",
       }));
       setProducts(mapped);
     } catch (err: any) {
@@ -578,11 +645,10 @@ const BuyerProducts: React.FC = () => {
             <button
               key={chip.id}
               onClick={() => setSelectedCategory(chip.id)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
-                selectedCategory === chip.id
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${selectedCategory === chip.id
                   ? "bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-sm"
                   : "bg-[#FAF8F3] text-[#5C6B5F] hover:text-[#1A261D] hover:bg-[#F2EDE2] border border-[#E8E4DA]"
-              }`}
+                }`}
             >
               <span>{chip.icon}</span>
               <span>{chip.label}</span>
@@ -641,9 +707,8 @@ const BuyerProducts: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2 }}
-                className={`group bg-[#FFFFFF] rounded-2xl border shadow-soft-sm hover:shadow-soft transition-all duration-300 flex flex-col overflow-hidden hover:-translate-y-0.5 ${
-                  stock.isOutOfStock ? "border-rose-200/80 opacity-90" : "border-[#E8E4DA]"
-                }`}
+                className={`group bg-[#FFFFFF] rounded-2xl border shadow-soft-sm hover:shadow-soft transition-all duration-300 flex flex-col overflow-hidden hover:-translate-y-0.5 ${stock.isOutOfStock ? "border-rose-200/80 opacity-90" : "border-[#E8E4DA]"
+                  }`}
               >
                 {/* Image Frame */}
                 <div
@@ -653,9 +718,8 @@ const BuyerProducts: React.FC = () => {
                   <img
                     src={imgUrl}
                     alt={product.name}
-                    className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ${
-                      stock.isOutOfStock ? "grayscale-[55%] opacity-75" : ""
-                    }`}
+                    className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ${stock.isOutOfStock ? "grayscale-[55%] opacity-75" : ""
+                      }`}
                     onError={(e) => {
                       (e.target as HTMLImageElement).src =
                         "https://images.unsplash.com/photo-1574943320219-553eb213f72d?auto=format&fit=crop&w=600&q=80";
@@ -777,11 +841,10 @@ const BuyerProducts: React.FC = () => {
                     <button
                       disabled={stock.isOutOfStock}
                       onClick={(e) => handleOpenBuyModal(product, e)}
-                      className={`flex-1 py-2.5 px-3 font-semibold text-xs rounded-xl shadow-soft-xs transition-all flex items-center justify-center gap-1.5 ${
-                        stock.isOutOfStock
+                      className={`flex-1 py-2.5 px-3 font-semibold text-xs rounded-xl shadow-soft-xs transition-all flex items-center justify-center gap-1.5 ${stock.isOutOfStock
                           ? "bg-slate-200 text-slate-500 cursor-not-allowed"
                           : "bg-[#1E3F2D] hover:bg-[#152F21] text-[#FAF8F3]"
-                      }`}
+                        }`}
                     >
                       <ShoppingCart className="w-3.5 h-3.5" />
                       {stock.isOutOfStock ? "Out of Stock" : tTxt.buyNow}
@@ -961,11 +1024,10 @@ const BuyerProducts: React.FC = () => {
                         <button
                           disabled={detailStock.isOutOfStock}
                           onClick={() => handleOpenBuyModal(selectedProduct)}
-                          className={`flex-1 py-3.5 rounded-xl font-semibold text-xs shadow-soft-xs transition-all flex items-center justify-center gap-2 ${
-                            detailStock.isOutOfStock
+                          className={`flex-1 py-3.5 rounded-xl font-semibold text-xs shadow-soft-xs transition-all flex items-center justify-center gap-2 ${detailStock.isOutOfStock
                               ? "bg-slate-200 text-slate-500 cursor-not-allowed"
                               : "bg-[#1E3F2D] hover:bg-[#152F21] text-[#FAF8F3]"
-                          }`}
+                            }`}
                         >
                           <ShoppingCart className="w-4 h-4" />
                           {detailStock.isOutOfStock ? "Out of Stock" : tTxt.proceedCheckout}
@@ -1110,35 +1172,16 @@ const BuyerProducts: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Payment Option */}
+                {/* Payment Plan Option */}
                 <div className="pt-1">
-                  <label className="text-xs font-semibold uppercase tracking-wider text-[#5C6B5F] block mb-1.5">
+                  <label className="text-xs font-semibold uppercase tracking-wider text-[#5C6B5F] block mb-2">
                     {tTxt.paymentMethod}
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod("Cash on Delivery")}
-                      className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition-all ${
-                        paymentMethod === "Cash on Delivery"
-                          ? "bg-[#EEF4EF] border-[#1E3F2D] text-[#1E3F2D]"
-                          : "bg-[#FFFFFF] border-[#E8E4DA] text-[#5C6B5F]"
-                      }`}
-                    >
-                      {tTxt.cod}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod("UPI / Online Transfer")}
-                      className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition-all ${
-                        paymentMethod === "UPI / Online Transfer"
-                          ? "bg-[#EEF4EF] border-[#1E3F2D] text-[#1E3F2D]"
-                          : "bg-[#FFFFFF] border-[#E8E4DA] text-[#5C6B5F]"
-                      }`}
-                    >
-                      {tTxt.upi}
-                    </button>
-                  </div>
+                  <PaymentPlanSelector
+                    totalAmount={(orderQuantity || 0) * (selectedProduct.priceRange?.min || 0)}
+                    selectedPlan={paymentPlan}
+                    onChange={setPaymentPlan}
+                  />
                 </div>
 
                 {/* Submit button */}
@@ -1164,6 +1207,7 @@ const BuyerProducts: React.FC = () => {
           </div>
         )}
       </AnimatePresence>
+
       {/* 6. PRICE NEGOTIATION BID MODAL */}
       <AnimatePresence>
         {showNegotiateModal && selectedProduct && (

@@ -21,12 +21,15 @@ import {
   CheckCircle2,
   XCircle,
   Star,
+  FileText,
 } from "lucide-react";
 import { toast } from "react-toastify";
 import { FarmSelect, APMC_CATEGORY_OPTIONS, UNIT_OPTIONS } from "../components/ui/FarmSelect";
 import MandiTicker from "../components/MandiTicker";
 import { ApmcPriceSuggestionBox } from "../components/ApmcPriceSuggestionBox";
 import { WeatherAdvisoryCard } from "../components/WeatherAdvisoryCard";
+import { DispatchModal, DeliveryOtpModal } from "../components/DispatchModals";
+import { InvoiceModal } from "../components/InvoiceModal";
 
 interface Product {
   _id: string;
@@ -80,6 +83,8 @@ interface Order {
 
 const Home: React.FC = () => {
   const [activeTab, setActiveTab] = useState<"products" | "orders" | "add">("products");
+  const [dispatchingOrder, setDispatchingOrder] = useState<Order | null>(null);
+  const [verifyingOrder, setVerifyingOrder] = useState<Order | null>(null);
   const uploadFormRef = useRef<HTMLDivElement>(null);
 
   const openUploadForm = () => {
@@ -92,6 +97,7 @@ const Home: React.FC = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [farmerName, setFarmerName] = useState<string>("Farmer");
+  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
 
   // Quick Add Product Form State
   const [newProduct, setNewProduct] = useState({
@@ -726,6 +732,15 @@ const Home: React.FC = () => {
 
                         <td className="py-4 px-6 text-right">
                           <div className="flex justify-end gap-2 items-center">
+                            <button
+                              type="button"
+                              onClick={() => setInvoiceOrder(ord)}
+                              className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1"
+                              title="View / Print Bill"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              Bill
+                            </button>
                             {ord.status === "Pending" && (
                               <>
                                 <button
@@ -747,7 +762,7 @@ const Home: React.FC = () => {
                             {ord.status === "Confirmed" && (
                               <>
                                 <button
-                                  onClick={() => handleUpdateOrderStatus(ord._id, "Dispatched")}
+                                  onClick={() => setDispatchingOrder(ord)}
                                   className="px-3.5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 hover:scale-105 active:scale-95"
                                 >
                                   <Truck className="w-3.5 h-3.5" />
@@ -765,11 +780,11 @@ const Home: React.FC = () => {
                             )}
                             {ord.status === "Dispatched" && (
                               <button
-                                onClick={() => handleUpdateOrderStatus(ord._id, "Delivered")}
+                                onClick={() => setVerifyingOrder(ord)}
                                 className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 hover:scale-105 active:scale-95"
                               >
                                 <CheckCircle className="w-3.5 h-3.5" />
-                                Mark Delivered
+                                Verify OTP &amp; Deliver
                               </button>
                             )}
                             {ord.status === "Delivered" && (
@@ -1037,6 +1052,26 @@ const Home: React.FC = () => {
           </form>
         </div>
       )}
+
+      <DispatchModal
+        order={dispatchingOrder}
+        onClose={() => setDispatchingOrder(null)}
+        onDispatched={(updated) =>
+          setOrders((prev) => prev.map((o) => (o._id === updated._id ? { ...o, ...updated } : o)))
+        }
+      />
+      <DeliveryOtpModal
+        order={verifyingOrder}
+        onClose={() => setVerifyingOrder(null)}
+        onDelivered={(updated) =>
+          setOrders((prev) => prev.map((o) => (o._id === updated._id ? { ...o, ...updated } : o)))
+        }
+      />
+      <InvoiceModal
+        order={invoiceOrder}
+        onClose={() => setInvoiceOrder(null)}
+        viewerRole="farmer"
+      />
     </div>
   );
 };

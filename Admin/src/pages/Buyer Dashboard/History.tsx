@@ -12,10 +12,15 @@ import {
   XCircle,
   Star,
   X,
+  Truck,
+  KeyRound,
+  FileText,
 } from "lucide-react";
 import axios from "axios";
 import { toast } from "react-toastify";
 import { useTranslation } from "../../hooks/useTranslation";
+import { openRazorpayCheckout } from "../../utils/razorpayCheckout";
+import { InvoiceModal } from "../../components/InvoiceModal";
 
 interface Order {
   _id: string;
@@ -26,13 +31,30 @@ interface Order {
   totalAmount: number;
   status: "Pending" | "Confirmed" | "Dispatched" | "Delivered" | "Cancelled";
   paymentMethod: string;
+  paymentPlan?: string;
   paymentStatus: string;
+  paidAmount?: number;
+  dueAmount?: number;
+  paymentInstrument?: string;
+  refundStatus?: "None" | "Initiated" | "Refunded";
+  refundAmount?: number;
+  refundDestination?: string;
+  deliveryOtp?: string;
+  dispatchDetails?: {
+    vehicleNumber?: string;
+    driverName?: string;
+    driverPhone?: string;
+    vehicleType?: string;
+    expectedDelivery?: string;
+    dispatchPhoto?: string;
+  };
   createdAt: string;
   farmer?: {
     firstName: string;
     lastName: string;
     email: string;
     phone: string;
+    upiId?: string;
     state?: string;
   };
   deliveryAddress: {
@@ -151,6 +173,8 @@ const History: React.FC = () => {
   const [ratingValue, setRatingValue] = useState<number>(5);
   const [reviewComment, setReviewComment] = useState<string>("");
   const [submittingReview, setSubmittingReview] = useState<boolean>(false);
+  const [payingOrderId, setPayingOrderId] = useState<string | null>(null);
+  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
 
   const token = localStorage.getItem("token");
 
@@ -310,11 +334,10 @@ const History: React.FC = () => {
           <button
             key={st}
             onClick={() => setStatusFilter(st)}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
-              statusFilter === st
+            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${statusFilter === st
                 ? "bg-[#1E3F2D] text-[#FAF8F3] shadow-soft-sm"
                 : "bg-[#FAF8F3] text-[#5C6B5F] hover:text-[#1A261D] hover:bg-[#F2EDE2] border border-[#E8E4DA]"
-            }`}
+              }`}
           >
             {st === "all"
               ? `${statusTabLabels[st]} (${orders.length})`
@@ -377,20 +400,29 @@ const History: React.FC = () => {
                       {ord.paymentMethod}
                     </span>
                     <span
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold border ${
-                        ord.status === "Delivered"
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold border ${ord.status === "Delivered"
                           ? "bg-[#EEF4EF] text-[#1E3F2D] border-[#CDE0D1]"
                           : ord.status === "Dispatched"
-                          ? "bg-[#F3EFE6] text-[#634827] border-[#E3D9C7]"
-                          : ord.status === "Confirmed"
-                          ? "bg-[#EBF2F6] text-[#224A67] border-[#D0DFE8]"
-                          : ord.status === "Cancelled"
-                          ? "bg-[#FBF1F1] text-[#842A2A] border-[#EED7D7]"
-                          : "bg-[#F7F2E9] text-[#7A5B22] border-[#EBDDC7]"
-                      }`}
+                            ? "bg-[#F3EFE6] text-[#634827] border-[#E3D9C7]"
+                            : ord.status === "Confirmed"
+                              ? "bg-[#EBF2F6] text-[#224A67] border-[#D0DFE8]"
+                              : ord.status === "Cancelled"
+                                ? "bg-[#FBF1F1] text-[#842A2A] border-[#EED7D7]"
+                                : "bg-[#F7F2E9] text-[#7A5B22] border-[#EBDDC7]"
+                        }`}
                     >
                       ● {statusTabLabels[ord.status] || ord.status}
                     </span>
+
+                    <button
+                      type="button"
+                      onClick={() => setInvoiceOrder(ord)}
+                      className="px-3 py-1 bg-[#EEF4EF] hover:bg-[#DFECE2] text-[#18392B] border border-[#CDE0D2] rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-soft-xs"
+                      title="View / Print Invoice"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      Bill
+                    </button>
 
                     {/* Condition: Buyer can cancel ONLY if order is NOT Dispatched, Delivered, or already Cancelled */}
                     {(ord.status === "Pending" || ord.status === "Confirmed") && (
@@ -449,10 +481,70 @@ const History: React.FC = () => {
                         {ord.quantity} {ord.unit} × ₹{ord.pricePerUnit}
                       </div>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right space-y-1">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7F8B82]">{tTxt.total}</span>
                       <div className="text-lg font-bold text-[#18392B]">
                         ₹{ord.totalAmount?.toLocaleString("en-IN")}
+                      </div>
+                      <div className="flex flex-col items-end gap-0.5 text-[10px]">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-bold border ${ord.paymentStatus === "Paid"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : ord.paymentStatus === "Partial"
+                                ? "bg-amber-50 text-amber-800 border-amber-200"
+                                : "bg-slate-50 text-slate-700 border-slate-200"
+                            }`}
+                        >
+                          {ord.paymentStatus || "Pending"} • {ord.paymentMethod}
+                        </span>
+                        {(ord.paidAmount || 0) > 0 && (
+                          <span className="text-emerald-700 font-semibold">
+                            Paid: ₹{ord.paidAmount?.toLocaleString("en-IN")}
+                          </span>
+                        )}
+                        {(ord.dueAmount || 0) > 0 && ord.status !== "Cancelled" && (
+                          <button
+                            type="button"
+                            disabled={payingOrderId === ord._id}
+                            onClick={async () => {
+                              setPayingOrderId(ord._id);
+                              try {
+                                const rzpResult = await openRazorpayCheckout({
+                                  amountINR: ord.dueAmount || 0,
+                                  description: `Remaining Balance • ${ord.productName} (${ord.quantity} ${ord.unit})`,
+                                  notes: { orderId: ord._id, type: "remaining_balance" },
+                                });
+                                const res = await axios.post(
+                                  `http://localhost:5000/api/orders/${ord._id}/pay-remaining`,
+                                  {
+                                    transactionRef: rzpResult.razorpay_payment_id,
+                                    razorpayOrderId: rzpResult.razorpay_order_id,
+                                    razorpayPaymentId: rzpResult.razorpay_payment_id,
+                                    paymentInstrument: rzpResult.paymentInstrument,
+                                  },
+                                  { headers: { Authorization: `Bearer ${token}` } }
+                                );
+                                toast.success(res.data?.message || "Remaining balance paid via Razorpay!");
+                                setOrders((prev) =>
+                                  prev.map((o) => (o._id === ord._id ? { ...o, ...res.data.order } : o))
+                                );
+                              } catch (err: any) {
+                                if (err?.message !== "PAYMENT_CANCELLED") {
+                                  toast.error(err?.response?.data?.message || err?.message || "Payment failed");
+                                } else {
+                                  toast.info("Payment cancelled");
+                                }
+                              } finally {
+                                setPayingOrderId(null);
+                              }
+                            }}
+                            className="mt-1 px-2.5 py-1 rounded-lg bg-[#1E3F2D] hover:bg-[#152F21] disabled:opacity-50 text-white font-bold text-[10px] transition-colors"
+                          >
+                            {payingOrderId === ord._id
+                              ? "Opening Razorpay..."
+                              : `Pay Remaining ₹${ord.dueAmount?.toLocaleString("en-IN")}`}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -487,6 +579,77 @@ const History: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Live Transport & Delivery OTP Security Card */}
+                {ord.dispatchDetails?.vehicleNumber && (
+                  <div className="bg-[#EEF4EF]/70 border border-[#CDE0D2] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-start gap-3">
+                      {ord.dispatchDetails.dispatchPhoto ? (
+                        <a
+                          href={`http://localhost:5000${ord.dispatchDetails.dispatchPhoto}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Click to view full loading proof photo"
+                          className="shrink-0"
+                        >
+                          <img
+                            src={`http://localhost:5000${ord.dispatchDetails.dispatchPhoto}`}
+                            alt="Vehicle Loading Proof"
+                            className="w-16 h-16 rounded-xl object-cover border border-[#A8CCA7] hover:scale-105 transition-transform"
+                          />
+                        </a>
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-[#1E3F2D] text-[#FAF8F3] flex items-center justify-center shrink-0">
+                          <Truck className="w-6 h-6" />
+                        </div>
+                      )}
+                      <div className="text-xs space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-extrabold text-[#1E3F2D] font-mono text-sm">
+                            {ord.dispatchDetails.vehicleNumber}
+                          </span>
+                          {ord.dispatchDetails.vehicleType && (
+                            <span className="px-2 py-0.5 rounded-md bg-white border border-[#D5E4D8] text-[10px] font-bold text-[#1E3F2D]">
+                              {ord.dispatchDetails.vehicleType}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[#46574B] flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span>
+                            Driver: <strong className="text-[#1A261D]">{ord.dispatchDetails.driverName}</strong>
+                          </span>
+                          {ord.dispatchDetails.driverPhone && (
+                            <a
+                              href={`tel:${ord.dispatchDetails.driverPhone}`}
+                              className="inline-flex items-center gap-1 font-bold text-[#1E3F2D] hover:underline"
+                            >
+                              <Phone className="w-3 h-3" />
+                              {ord.dispatchDetails.driverPhone}
+                            </a>
+                          )}
+                          {ord.dispatchDetails.expectedDelivery && (
+                            <span className="text-[11px] text-[#5C6B5F]">
+                              • ETA: <strong>{ord.dispatchDetails.expectedDelivery}</strong>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {ord.status === "Dispatched" && ord.deliveryOtp && (
+                      <div className="bg-white border border-[#A8CCA7] rounded-xl px-4 py-2.5 text-center shrink-0 shadow-soft-xs">
+                        <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#5C6B5F]">
+                          <KeyRound className="w-3 h-3 text-[#1E3F2D]" />
+                          <span>Delivery Security OTP</span>
+                        </div>
+                        <div className="text-xl font-black font-mono tracking-[6px] text-[#1E3F2D] mt-0.5">
+                          {ord.deliveryOtp}
+                        </div>
+                        <div className="text-[9px] text-[#7F8B82]">Share only upon receiving goods</div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* 4-Step Progress Stepper OR Cancelled Notice */}
                 <div className="pt-2">
                   <div className="text-xs font-semibold uppercase tracking-wider text-[#7F8B82] mb-3">
@@ -494,9 +657,16 @@ const History: React.FC = () => {
                   </div>
 
                   {ord.status === "Cancelled" ? (
-                    <div className="p-4 rounded-xl bg-[#FBF1F1] border border-[#EED7D7] text-[#842A2A] flex items-center gap-2.5 text-xs font-semibold">
-                      <XCircle className="w-4 h-4 text-[#842A2A] flex-shrink-0" />
-                      <span>{tTxt.orderCancelledNote}</span>
+                    <div className="p-4 rounded-xl bg-[#FBF1F1] border border-[#EED7D7] text-[#842A2A] space-y-1.5 text-xs font-semibold">
+                      <div className="flex items-center gap-2.5">
+                        <XCircle className="w-4 h-4 text-[#842A2A] flex-shrink-0" />
+                        <span>{tTxt.orderCancelledNote}</span>
+                      </div>
+                      {ord.refundStatus && ord.refundStatus !== "None" && (ord.refundAmount || 0) > 0 && (
+                        <div className="pl-6 text-[11px] text-emerald-800 font-bold">
+                          ✓ Refund {ord.refundStatus}: ₹{ord.refundAmount?.toLocaleString("en-IN")} → {ord.refundDestination || ord.paymentInstrument || "Original Payment Method"}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 relative">
@@ -507,21 +677,19 @@ const History: React.FC = () => {
                         return (
                           <div
                             key={idx}
-                            className={`p-3.5 rounded-xl border transition-all ${
-                              isCurrent
+                            className={`p-3.5 rounded-xl border transition-all ${isCurrent
                                 ? "bg-[#EEF4EF] border-[#A8CCA7] shadow-soft-xs"
                                 : isCompleted
-                                ? "bg-[#FAF8F3] border-[#E8E4DA] text-[#1A261D]"
-                                : "bg-[#FFFFFF] border-[#E8E4DA]/60 text-[#7F8B82] opacity-60"
-                            }`}
+                                  ? "bg-[#FAF8F3] border-[#E8E4DA] text-[#1A261D]"
+                                  : "bg-[#FFFFFF] border-[#E8E4DA]/60 text-[#7F8B82] opacity-60"
+                              }`}
                           >
                             <div className="flex items-center gap-2 mb-1">
                               <div
-                                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                                  isCompleted
+                                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${isCompleted
                                     ? "bg-[#1E3F2D] text-[#FAF8F3]"
                                     : "bg-[#E8E4DA] text-[#5C6B5F]"
-                                }`}
+                                  }`}
                               >
                                 {isCompleted ? <Check className="w-3 h-3 stroke-[2.5]" /> : idx + 1}
                               </div>
@@ -573,11 +741,10 @@ const History: React.FC = () => {
                       className="p-1.5 rounded-lg hover:scale-110 transition-transform"
                     >
                       <Star
-                        className={`w-7 h-7 ${
-                          star <= ratingValue
+                        className={`w-7 h-7 ${star <= ratingValue
                             ? "fill-amber-400 text-amber-500"
                             : "text-gray-300"
-                        }`}
+                          }`}
                       />
                     </button>
                   ))}
@@ -620,6 +787,12 @@ const History: React.FC = () => {
           </div>
         </div>
       )}
+
+      <InvoiceModal
+        order={invoiceOrder}
+        onClose={() => setInvoiceOrder(null)}
+        viewerRole="buyer"
+      />
     </div>
   );
 };
